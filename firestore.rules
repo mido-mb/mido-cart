@@ -1,0 +1,439 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Hardened Helpers ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Server-verified developer identity tied to verified Google account email or /admins/{uid}.
+    // No secret PIN, password, or key exists inside the client app.
+    function isDeveloper() {
+      return isSignedIn() && (
+        (request.auth.token.get('email_verified', false) == true &&
+         request.auth.token.get('email', '') == 'mido11mb@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function currentEpochDay() {
+      return int(request.time.toMillis() / 86400000);
+    }
+
+    function getDailyRewardMax() {
+      return exists(/databases/$(database)/documents/config/rewards)
+        ? get(/databases/$(database)/documents/config/rewards).data.dailyRewardAmount
+        : 3;
+    }
+
+    function getMaxSpinReward() {
+      return exists(/databases/$(database)/documents/config/rewards)
+        ? get(/databases/$(database)/documents/config/rewards).data.maxSpinReward
+        : 5;
+    }
+
+    function isValidThemeId(themeId) {
+      return themeId in ['royal_blue', 'glacier_sky', 'midnight_sapphire', 'ocean_aurora', 'mido_gold'];
+    }
+
+    function themePrice(themeId) {
+      return themeId == 'royal_blue' ? 0
+        : themeId == 'glacier_sky' ? 15
+        : themeId == 'midnight_sapphire' ? 30
+        : themeId == 'ocean_aurora' ? 60
+        : themeId == 'mido_gold' ? 120
+        : 999999999;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+
+    function isValidRewardsConfig(data) {
+      return data.keys().hasAll(['dailyRewardAmount', 'maxSpinReward', 'spinCooldownEnabled', 'updatedBy', 'updatedAt']) &&
+             data.keys().hasOnly(['dailyRewardAmount', 'maxSpinReward', 'spinCooldownEnabled', 'updatedBy', 'updatedAt']) &&
+             data.dailyRewardAmount is int && data.dailyRewardAmount >= 1 && data.dailyRewardAmount <= 50 &&
+             data.maxSpinReward is int && data.maxSpinReward >= 1 && data.maxSpinReward <= 50 &&
+             data.spinCooldownEnabled is bool &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+               'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'balance',
+               'activeTheme', 'unlockedThemes', 'lastDailyClaimEpochDay',
+               'lastSpinEpochDay', 'developerBadge', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'balance',
+               'activeTheme', 'unlockedThemes', 'lastDailyClaimEpochDay',
+               'lastSpinEpochDay', 'lastTransferTxId', 'lastReceiveTxId',
+               'lastGiftCode', 'developerBadge', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             data.cardLast4 is string && data.cardLast4.matches('^[0-9]{4}$') &&
+             data.avatarColorHex is string && data.avatarColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
+             data.balance is int && data.balance >= 0 && data.balance <= 1000000000 &&
+             data.activeTheme is string && isValidThemeId(data.activeTheme) &&
+             data.unlockedThemes is list && data.unlockedThemes.size() >= 1 && data.unlockedThemes.size() <= 10 &&
+             (data.unlockedThemes[0] is string) &&
+             data.activeTheme in data.unlockedThemes &&
+             data.lastDailyClaimEpochDay is int && data.lastDailyClaimEpochDay >= 0 &&
+             data.lastSpinEpochDay is int && data.lastSpinEpochDay >= 0 &&
+             (!('lastTransferTxId' in data) || (data.lastTransferTxId is string && data.lastTransferTxId.size() <= 128)) &&
+             (!('lastReceiveTxId' in data) || (data.lastReceiveTxId is string && data.lastReceiveTxId.size() <= 128)) &&
+             (!('lastGiftCode' in data) || (data.lastGiftCode is string && data.lastGiftCode.size() <= 40)) &&
+             data.developerBadge is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidThemeUnlock(oldData, newData) {
+      let target = newData.activeTheme;
+      return isValidThemeId(target) &&
+             !(target in oldData.unlockedThemes) &&
+             newData.unlockedThemes.size() == oldData.unlockedThemes.size() + 1 &&
+             newData.unlockedThemes.hasAll(oldData.unlockedThemes) &&
+             (target in newData.unlockedThemes) &&
+             newData.balance == oldData.balance - themePrice(target) &&
+             newData.balance >= 0;
+    }
+
+    function isValidPrivateCard(data, userId) {
+      return data.keys().hasAll(['userId', 'secretCardNumber', 'cvv', 'expiry', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'secretCardNumber', 'cvv', 'expiry', 'createdAt']) &&
+             data.userId == userId &&
+             data.secretCardNumber is string && data.secretCardNumber.matches('^[0-9]{16}$') &&
+             data.cvv is string && data.cvv.matches('^[0-9]{3}$') &&
+             data.expiry is string && data.expiry.matches('^[0-9]{2}/[0-9]{2}$') &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+               'ownerUid', 'counterpartyUid', 'counterpartyName',
+               'type', 'amount', 'title', 'referenceId', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerUid', 'counterpartyUid', 'counterpartyName',
+               'type', 'amount', 'title', 'referenceId', 'createdAt'
+             ]) &&
+             data.ownerUid == userId &&
+             data.counterpartyUid is string && data.counterpartyUid.size() <= 128 &&
+             data.counterpartyName is string && data.counterpartyName.size() <= 60 &&
+             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'dev_adjust'] &&
+             data.amount is int && data.amount >= -1000000000 && data.amount <= 1000000000 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.referenceId is string && data.referenceId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTransfer(data) {
+      return data.keys().hasAll([
+               'senderUid', 'senderName', 'recipientUid',
+               'recipientName', 'amount', 'note', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'senderUid', 'senderName', 'recipientUid',
+               'recipientName', 'amount', 'note', 'createdAt'
+             ]) &&
+             data.senderUid is string && isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40 &&
+             data.recipientUid is string && isValidId(data.recipientUid) &&
+             data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 40 &&
+             data.amount is int && data.amount >= 1 && data.amount <= 1000000 &&
+             data.note is string && data.note.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidGiftCode(data, code) {
+      return data.keys().hasAll([
+               'code', 'rewardAmount', 'maxUses', 'usedCount',
+               'active', 'description', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'code', 'rewardAmount', 'maxUses', 'usedCount',
+               'active', 'description', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.code == code &&
+             data.rewardAmount is int && data.rewardAmount >= 1 && data.rewardAmount <= 5000 &&
+             data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 100000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+             data.active is bool &&
+             data.description is string && data.description.size() <= 80 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // ---------- Collections ----------
+
+    // Optional admin UID registry (read own or developer; immutable from client).
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isDeveloper());
+      allow list, create, update, delete: if false;
+    }
+
+    // Global rewards config (daily reward amount & max spin reward).
+    match /config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && configId == 'rewards';
+      allow list: if isDeveloper();
+      allow create: if isDeveloper() && isValidId(configId) && configId == 'rewards' && isValidRewardsConfig(incoming());
+      allow update: if isDeveloper() && isValidId(configId) && configId == 'rewards' && isValidRewardsConfig(incoming());
+      allow delete: if false;
+    }
+
+    // Public wallet profile & MC balance (NO email, NO secret card number, NO CVV).
+    match /wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidWallet(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().balance == 0 &&
+                       incoming().activeTheme == 'royal_blue' &&
+                       incoming().unlockedThemes.size() == 1 &&
+                       incoming().unlockedThemes[0] == 'royal_blue' &&
+                       incoming().lastDailyClaimEpochDay == 0 &&
+                       incoming().lastSpinEpochDay == 0 &&
+                       incoming().developerBadge == isDeveloper();
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidWallet(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().cardLast4 == existing().cardLast4 &&
+                       incoming().createdAt == existing().createdAt && (
+        // Action 1: Developer adjusts another (or own) wallet's MC balance
+        (
+          isDeveloper() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'developerBadge', 'updatedAt'])
+        ) ||
+        // Action 2: Owner updates display name, avatar color, or equips an unlocked theme
+        (
+          request.auth.uid == userId &&
+          incoming().balance == existing().balance &&
+          incoming().developerBadge == existing().developerBadge &&
+          incoming().activeTheme in existing().unlockedThemes &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColorHex', 'activeTheme', 'updatedAt'])
+        ) ||
+        // Action 3: Owner unlocks a new card theme by paying exact MC cost
+        (
+          request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          isValidThemeUnlock(existing(), incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'unlockedThemes', 'activeTheme', 'updatedAt'])
+        ) ||
+        // Action 4: Owner claims daily reward once per UTC day (capped by server /config/rewards)
+        (
+          request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          incoming().lastDailyClaimEpochDay == currentEpochDay() &&
+          incoming().lastDailyClaimEpochDay > existing().lastDailyClaimEpochDay &&
+          incoming().balance > existing().balance &&
+          (incoming().balance - existing().balance) <= getDailyRewardMax() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastDailyClaimEpochDay', 'updatedAt'])
+        ) ||
+        // Action 5: Owner claims lucky spin wheel once per UTC day (capped by server /config/rewards)
+        (
+          request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          incoming().lastSpinEpochDay == currentEpochDay() &&
+          incoming().lastSpinEpochDay > existing().lastSpinEpochDay &&
+          incoming().balance >= existing().balance &&
+          (incoming().balance - existing().balance) <= getMaxSpinReward() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastSpinEpochDay', 'updatedAt'])
+        ) ||
+        // Action 6: Owner redeems a developer gift code (atomic with redemption doc & usedCount + 1)
+        (
+          request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          ('lastGiftCode' in incoming()) &&
+          isValidCode(incoming().lastGiftCode) &&
+          !exists(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)/redemptions/$(userId)) &&
+          existsAfter(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)/redemptions/$(userId)) &&
+          get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.active == true &&
+          get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.usedCount < get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.maxUses &&
+          incoming().balance == existing().balance + get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.rewardAmount &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastGiftCode', 'updatedAt'])
+        ) ||
+        // Action 7: Owner sends MC via atomic QR transfer batch
+        (
+          request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          ('lastTransferTxId' in incoming()) &&
+          isValidId(incoming().lastTransferTxId) &&
+          !exists(/databases/$(database)/documents/transfers/$(incoming().lastTransferTxId)) &&
+          existsAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferTxId)) &&
+          getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferTxId)).data.senderUid == userId &&
+          getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferTxId)).data.amount > 0 &&
+          incoming().balance == existing().balance - getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferTxId)).data.amount &&
+          incoming().balance >= 0 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTransferTxId', 'updatedAt'])
+        ) ||
+        // Action 8: Recipient receives MC from sender's atomic QR transfer batch
+        (
+          request.auth.uid != userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          ('lastReceiveTxId' in incoming()) &&
+          isValidId(incoming().lastReceiveTxId) &&
+          !exists(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)) &&
+          existsAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)) &&
+          getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.recipientUid == userId &&
+          getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.senderUid == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.amount > 0 &&
+          incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.amount &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastReceiveTxId', 'updatedAt'])
+        )
+      );
+
+      allow delete: if false;
+
+      // STRICTLY OWNER-ONLY secret card credentials (number, CVV, expiry).
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && docId == 'card';
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         docId == 'card' &&
+                         isValidPrivateCard(incoming(), userId);
+        allow update, delete: if false;
+      }
+
+      // Immutable wallet transaction ledger.
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(txId) && (request.auth.uid == userId || isDeveloper());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isDeveloper());
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(txId) &&
+                         isValidTransaction(incoming(), userId) && (
+          (
+            request.auth.uid == userId &&
+            incoming().type in ['transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock']
+          ) ||
+          (
+            request.auth.uid != userId &&
+            incoming().type == 'transfer_in' &&
+            incoming().counterpartyUid == request.auth.uid &&
+            !exists(/databases/$(database)/documents/transfers/$(txId)) &&
+            existsAfter(/databases/$(database)/documents/transfers/$(txId)) &&
+            getAfter(/databases/$(database)/documents/transfers/$(txId)).data.recipientUid == userId &&
+            getAfter(/databases/$(database)/documents/transfers/$(txId)).data.senderUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/transfers/$(txId)).data.amount == incoming().amount
+          ) ||
+          (
+            isDeveloper() && incoming().type == 'dev_adjust'
+          )
+        );
+        allow update, delete: if false;
+      }
+    }
+
+    // Immutable atomic transfer receipts.
+    match /transfers/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.recipientUid == request.auth.uid ||
+        isDeveloper()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.recipientUid == request.auth.uid ||
+        isDeveloper()
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(txId) &&
+                       isValidTransfer(incoming()) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().recipientUid != request.auth.uid &&
+                       exists(/databases/$(database)/documents/wallets/$(incoming().senderUid)) &&
+                       exists(/databases/$(database)/documents/wallets/$(incoming().recipientUid)) &&
+                       getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balance ==
+                         get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balance - incoming().amount &&
+                       getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balance >= 0 &&
+                       getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balance ==
+                         get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balance + incoming().amount;
+      allow update, delete: if false;
+    }
+
+    // Developer gift codes (cannot be listed by regular users; single lookup by exact code).
+    match /giftCodes/{code} {
+      allow get: if isSignedIn() && isValidCode(code);
+      allow list: if isDeveloper();
+      allow create: if isDeveloper() &&
+                       isValidCode(code) &&
+                       isValidGiftCode(incoming(), code) &&
+                       incoming().usedCount == 0;
+      allow update: if isSignedIn() &&
+                       isValidCode(code) &&
+                       isValidGiftCode(incoming(), code) &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt && (
+        (
+          isDeveloper() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'maxUses', 'description', 'rewardAmount', 'updatedAt'])
+        ) ||
+        (
+          existing().active == true &&
+          existing().usedCount < existing().maxUses &&
+          incoming().usedCount == existing().usedCount + 1 &&
+          !exists(/databases/$(database)/documents/giftCodes/$(code)/redemptions/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/giftCodes/$(code)/redemptions/$(request.auth.uid)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt'])
+        )
+      );
+      allow delete: if isDeveloper();
+
+      // One-time redemption marker per user account.
+      match /redemptions/{userId} {
+        allow get: if isSignedIn() && isValidCode(code) && isValidId(userId) && (request.auth.uid == userId || isDeveloper());
+        allow list: if isDeveloper();
+        allow create: if isOwner(userId) &&
+                         isValidCode(code) &&
+                         isValidId(userId) &&
+                         incoming().keys().hasAll(['userId', 'code', 'rewardAmount', 'redeemedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'code', 'rewardAmount', 'redeemedAt']) &&
+                         incoming().userId == userId &&
+                         incoming().code == code &&
+                         incoming().redeemedAt is timestamp && incoming().redeemedAt <= request.time &&
+                         get(/databases/$(database)/documents/giftCodes/$(code)).data.active == true &&
+                         incoming().rewardAmount == get(/databases/$(database)/documents/giftCodes/$(code)).data.rewardAmount &&
+                         getAfter(/databases/$(database)/documents/giftCodes/$(code)).data.usedCount ==
+                           get(/databases/$(database)/documents/giftCodes/$(code)).data.usedCount + 1 &&
+                         getAfter(/databases/$(database)/documents/wallets/$(userId)).data.balance ==
+                           get(/databases/$(database)/documents/wallets/$(userId)).data.balance + incoming().rewardAmount;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

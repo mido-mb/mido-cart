@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "RewardsConfig": {
+      "title": "RewardsConfig",
+      "description": "Global reward amounts controlled exclusively by the server-verified developer account.",
+      "type": "object",
+      "properties": {
+        "dailyRewardAmount": { "type": "integer", "description": "Daily reward MC coins (1..50)." },
+        "maxSpinReward": { "type": "integer", "description": "Maximum MC coins awarded by the spin wheel (1..50)." },
+        "spinCooldownEnabled": { "type": "boolean", "description": "Whether the once-per-day spin cooldown is enforced." },
+        "updatedBy": { "type": "string", "description": "Developer UID who updated the config." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["dailyRewardAmount", "maxSpinReward", "spinCooldownEnabled", "updatedBy", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Public non-PII wallet profile and MC balance. Secret card credentials are isolated in the owner-only private subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name (1..40 chars)." },
+        "cardLast4": { "type": "string", "description": "Last 4 digits of the secret card for visual display only." },
+        "avatarColorHex": { "type": "string", "description": "Accent hex color for avatar ring." },
+        "balance": { "type": "integer", "description": "Non-negative MC coin balance." },
+        "activeTheme": {
+          "type": "string",
+          "enum": ["royal_blue", "glacier_sky", "midnight_sapphire", "ocean_aurora", "mido_gold"]
+        },
+        "unlockedThemes": { "type": "array", "description": "Bounded list (1..10) of unlocked card theme IDs." },
+        "lastDailyClaimEpochDay": { "type": "integer", "description": "UTC epoch day of last daily reward claim." },
+        "lastSpinEpochDay": { "type": "integer", "description": "UTC epoch day of last lucky wheel spin." },
+        "lastTransferTxId": { "type": "string", "description": "ID of last outgoing transfer receipt." },
+        "lastReceiveTxId": { "type": "string", "description": "ID of last incoming transfer receipt." },
+        "lastGiftCode": { "type": "string", "description": "Last redeemed gift code." },
+        "developerBadge": { "type": "boolean", "description": "Server-verified developer flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "cardLast4", "avatarColorHex", "balance", "activeTheme", "unlockedThemes", "lastDailyClaimEpochDay", "lastSpinEpochDay", "developerBadge", "createdAt", "updatedAt"]
+    },
+    "PrivateCard": {
+      "title": "PrivateCard",
+      "description": "Strictly owner-only secret card credentials used for future top-up verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID." },
+        "secretCardNumber": { "type": "string", "description": "16-digit secret card number." },
+        "cvv": { "type": "string", "description": "3-digit secret security code." },
+        "expiry": { "type": "string", "description": "MM/YY expiry string." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "secretCardNumber", "cvv", "expiry", "createdAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable transaction ledger entry inside a wallet.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "counterpartyUid": { "type": "string" },
+        "counterpartyName": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["transfer_in", "transfer_out", "daily_reward", "spin_wheel", "gift_code", "theme_unlock", "dev_adjust"]
+        },
+        "amount": { "type": "integer" },
+        "title": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerUid", "counterpartyUid", "counterpartyName", "type", "amount", "title", "referenceId", "createdAt"]
+    },
+    "TransferReceipt": {
+      "title": "TransferReceipt",
+      "description": "Immutable double-entry transfer record proving atomic card-to-card QR transfer.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["senderUid", "senderName", "recipientUid", "recipientName", "amount", "note", "createdAt"]
+    },
+    "GiftCode": {
+      "title": "GiftCode",
+      "description": "Developer-created gift code redeemable once per account.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "rewardAmount": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["code", "rewardAmount", "maxUses", "usedCount", "active", "description", "createdBy", "createdAt", "updatedAt"]
+    },
+    "GiftCodeRedemption": {
+      "title": "GiftCodeRedemption",
+      "description": "Marker document preventing any user from redeeming the same gift code twice.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "rewardAmount": { "type": "integer" },
+        "redeemedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "code", "rewardAmount", "redeemedAt"]
+    }
+  },
+  "firestore": {
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/RewardsConfig" },
+      "description": "Global reward configuration document (/config/rewards)."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Public wallet profile and MC balance (no PII, no secret card credentials)."
+    },
+    "/wallets/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateCard" },
+      "description": "Strictly owner-only secret card number, CVV, and expiry (/private/card)."
+    },
+    "/wallets/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable transaction history for each wallet."
+    },
+    "/transfers/{txId}": {
+      "schema": { "$ref": "#/entities/TransferReceipt" },
+      "description": "Atomic QR transfer receipts verifying double-entry balance updates."
+    },
+    "/giftCodes/{code}": {
+      "schema": { "$ref": "#/entities/GiftCode" },
+      "description": "Gift codes created and managed by the server-verified developer."
+    },
+    "/giftCodes/{code}/redemptions/{userId}": {
+      "schema": { "$ref": "#/entities/GiftCodeRedemption" },
+      "description": "Per-user redemption marker ensuring one-time use per account."
+    }
+  }
+}

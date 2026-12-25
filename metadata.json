@@ -1,0 +1,6 @@
+{
+  "name": "محفظة ميدو",
+  "description": "محفظة رقمية عربية RTL بعملات MC مع تحويل بالـ QR، عجلة حظ، مكافآت يومية، أكواد هدايا، صدارة أغنى المحافظ، وثيمات كروت قابلة للفتح.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

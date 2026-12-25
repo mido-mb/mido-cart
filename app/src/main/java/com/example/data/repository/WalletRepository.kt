@@ -1,0 +1,813 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.R
+import com.example.data.model.CardThemeCatalog
+import com.example.data.model.GiftCode
+import com.example.data.model.PrivateCard
+import com.example.data.model.RewardsConfig
+import com.example.data.model.Wallet
+import com.example.data.model.WalletTransaction
+import com.example.data.util.CardCryptoUtils
+import com.example.data.util.OperationType
+import com.example.data.util.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+class WalletRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("يرجى تسجيل الدخول بحساب Google أولاً.")
+
+    private fun newSafeId(prefix: String = "tx"): String =
+        "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(24)}"
+
+    private fun isCurrentUserDeveloper(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.isEmailVerified && user.email == DEVELOPER_EMAIL
+    }
+
+    // ---------- Real-Time Observations ----------
+
+    fun observeWallet(userId: String): Flow<Wallet?> =
+        db.collection("wallets").document(userId)
+            .snapshots()
+            .map { snapshot ->
+                if (!snapshot.exists()) null
+                else snapshot.toObject(
+                    Wallet::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            .catch { error ->
+                logIfStillSignedIn(error, OperationType.GET, "wallets/$userId", userId)
+                throw error
+            }
+
+    fun observeTransactions(userId: String): Flow<List<WalletTransaction>> =
+        db.collection("wallets").document(userId).collection("transactions")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(40)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(
+                    WalletTransaction::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            .catch { error ->
+                logIfStillSignedIn(
+                    error,
+                    OperationType.LIST,
+                    "wallets/$userId/transactions",
+                    userId
+                )
+                throw error
+            }
+
+    fun observeRewardsConfig(userId: String): Flow<RewardsConfig> =
+        db.collection("config").document("rewards")
+            .snapshots()
+            .map { snapshot ->
+                if (!snapshot.exists()) RewardsConfig()
+                else snapshot.toObject(
+                    RewardsConfig::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: RewardsConfig()
+            }
+            .catch { error ->
+                logIfStillSignedIn(error, OperationType.GET, "config/rewards", userId)
+                throw error
+            }
+
+    fun observeLeaderboard(userId: String): Flow<List<Wallet>> =
+        db.collection("wallets")
+            .orderBy("balance", Query.Direction.DESCENDING)
+            .limit(25)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(
+                    Wallet::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            .catch { error ->
+                logIfStillSignedIn(error, OperationType.LIST, "wallets", userId)
+                throw error
+            }
+
+    fun observeAllGiftCodesForDeveloper(userId: String): Flow<List<GiftCode>> =
+        db.collection("giftCodes")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(50)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(
+                    GiftCode::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            .catch { error ->
+                logIfStillSignedIn(error, OperationType.LIST, "giftCodes", userId)
+                throw error
+            }
+
+    private fun logIfStillSignedIn(
+        error: Throwable,
+        op: OperationType,
+        path: String,
+        expectedUid: String
+    ) {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (fsError == null && error is CancellationException) throw error
+        if (auth.currentUser?.uid == expectedUid) {
+            handleFirestoreError(fsError ?: error, op, path)
+        }
+    }
+
+    // ---------- Wallet & Owner-Only Private Card Initialization ----------
+
+    suspend fun ensureWalletInitialized(displayNameFallback: String): Result<Wallet> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("المستخدم غير مسجل الدخول."))
+        val walletRef = db.collection("wallets").document(uid)
+        val privateCardRef = walletRef.collection("private").document("card")
+        return try {
+            val walletSnap = walletRef.get().await()
+            val cardSnap = privateCardRef.get().await()
+
+            if (walletSnap.exists()) {
+                val existingWallet = walletSnap.toObject(
+                    Wallet::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: error("تعذّر قراءة المحفظة.")
+                if (!cardSnap.exists()) {
+                    val number = CardCryptoUtils.generateSecretCardNumber()
+                        .dropLast(4) + existingWallet.cardLast4.padStart(4, '0').takeLast(4)
+                    privateCardRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "secretCardNumber" to number,
+                            "cvv" to CardCryptoUtils.generateCvv(),
+                            "expiry" to CardCryptoUtils.generateExpiry(),
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                return Result.success(existingWallet)
+            }
+
+            val secretNumber = CardCryptoUtils.generateSecretCardNumber()
+            val last4 = secretNumber.takeLast(4)
+            val cleanName = displayNameFallback.trim().take(40).ifBlank { "مستخدم ميدو" }
+            val devFlag = isCurrentUserDeveloper()
+            val avatarHex = CardCryptoUtils.randomAvatarColorHex()
+
+            val batch = db.batch()
+            batch.set(
+                walletRef,
+                mapOf(
+                    "userId" to uid,
+                    "displayName" to cleanName,
+                    "cardLast4" to last4,
+                    "avatarColorHex" to avatarHex,
+                    "balance" to 0L,
+                    "activeTheme" to "royal_blue",
+                    "unlockedThemes" to listOf("royal_blue"),
+                    "lastDailyClaimEpochDay" to 0L,
+                    "lastSpinEpochDay" to 0L,
+                    "developerBadge" to devFlag,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                privateCardRef,
+                mapOf(
+                    "userId" to uid,
+                    "secretCardNumber" to secretNumber,
+                    "cvv" to CardCryptoUtils.generateCvv(),
+                    "expiry" to CardCryptoUtils.generateExpiry(),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+
+            val created = walletRef.get().await().toObject(
+                Wallet::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: error("تعذّر إنشاء المحفظة.")
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, walletRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getOwnerPrivateCard(): Result<PrivateCard> {
+        var path = "wallets/unknown/private/card"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("wallets").document(uid)
+                .collection("private").document("card")
+            path = docRef.path
+            val snap = docRef.get().await()
+            val card = snap.toObject(
+                PrivateCard::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return Result.failure(IllegalStateException("لم يتم العثور على بيانات الكرت السرية."))
+            Result.success(card)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---------- Atomic QR Card-to-Card Transfer ----------
+
+    suspend fun fetchWalletPublic(targetUid: String): Result<Wallet> {
+        val path = "wallets/$targetUid"
+        return try {
+            requireUserId()
+            val snap = db.collection("wallets").document(targetUid).get().await()
+            val wallet = snap.toObject(
+                Wallet::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return Result.failure(IllegalStateException("المحفظة الممسوحة غير موجودة."))
+            Result.success(wallet)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun transferByQr(
+        recipientUid: String,
+        amount: Long,
+        note: String = "تحويل عبر QR"
+    ): Result<Wallet> {
+        var path = "transfers"
+        return try {
+            val senderUid = requireUserId()
+            require(recipientUid.isNotBlank() && recipientUid != senderUid) {
+                "لا يمكنك التحويل إلى نفس محفظتك."
+            }
+            require(amount in 1L..1_000_000L) {
+                "المبلغ يجب أن يكون بين 1 و 1,000,000 MC."
+            }
+            val cleanNote = note.trim().take(80)
+            val txId = newSafeId("qr")
+            path = "transfers/$txId"
+
+            val senderRef = db.collection("wallets").document(senderUid)
+            val recipientRef = db.collection("wallets").document(recipientUid)
+            val transferRef = db.collection("transfers").document(txId)
+            val senderTxRef = senderRef.collection("transactions").document(txId)
+            val recipientTxRef = recipientRef.collection("transactions").document(txId)
+
+            val recipientWallet = db.runTransaction { tx ->
+                val senderSnap = tx.get(senderRef)
+                val recipientSnap = tx.get(recipientRef)
+                val sender = senderSnap.toObject(Wallet::class.java)
+                    ?: error("محفظتك غير مهيأة بعد.")
+                val recipient = recipientSnap.toObject(Wallet::class.java)
+                    ?: error("المحفظة المستقبلة غير موجودة.")
+
+                if (sender.balance < amount) {
+                    error("رصيدك غير كافٍ لإتمام هذا التحويل.")
+                }
+
+                val newSenderBalance = sender.balance - amount
+                val newRecipientBalance = recipient.balance + amount
+
+                tx.set(
+                    transferRef,
+                    mapOf(
+                        "senderUid" to senderUid,
+                        "senderName" to sender.displayName.take(40).ifBlank { "مستخدم ميدو" },
+                        "recipientUid" to recipientUid,
+                        "recipientName" to recipient.displayName.take(40).ifBlank { "مستخدم ميدو" },
+                        "amount" to amount,
+                        "note" to cleanNote,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    senderRef,
+                    mapOf(
+                        "balance" to newSenderBalance,
+                        "lastTransferTxId" to txId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    recipientRef,
+                    mapOf(
+                        "balance" to newRecipientBalance,
+                        "lastReceiveTxId" to txId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    senderTxRef,
+                    mapOf(
+                        "ownerUid" to senderUid,
+                        "counterpartyUid" to recipientUid,
+                        "counterpartyName" to recipient.displayName.take(60),
+                        "type" to "transfer_out",
+                        "amount" to -amount,
+                        "title" to "إرسال إلى ${recipient.displayName}".take(80),
+                        "referenceId" to txId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    recipientTxRef,
+                    mapOf(
+                        "ownerUid" to recipientUid,
+                        "counterpartyUid" to senderUid,
+                        "counterpartyName" to sender.displayName.take(60),
+                        "type" to "transfer_in",
+                        "amount" to amount,
+                        "title" to "استلام من ${sender.displayName}".take(80),
+                        "referenceId" to txId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                recipient
+            }.await()
+
+            Result.success(recipientWallet)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---------- Hard-to-Earn Rewards ----------
+
+    suspend fun claimDailyReward(): Result<Long> {
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val configRef = db.collection("config").document("rewards")
+            val txId = newSafeId("daily")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = walletRef.path
+
+            val today = CardCryptoUtils.currentUtcEpochDay()
+
+            val reward = db.runTransaction { tx ->
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+                if (wallet.lastDailyClaimEpochDay >= today) {
+                    error("استلمت مكافأة اليوم بالفعل، عد غداً!")
+                }
+                val configSnap = tx.get(configRef)
+                val rewardAmount = if (configSnap.exists()) {
+                    (configSnap.getLong("dailyRewardAmount") ?: 3L).coerceIn(1L, 50L)
+                } else 3L
+
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to wallet.balance + rewardAmount,
+                        "lastDailyClaimEpochDay" to today,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "counterpartyUid" to "",
+                        "counterpartyName" to "ميدو",
+                        "type" to "daily_reward",
+                        "amount" to rewardAmount,
+                        "title" to "المكافأة اليومية",
+                        "referenceId" to "day_$today",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                rewardAmount
+            }.await()
+
+            Result.success(reward)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimSpinWheelReward(prizeAmount: Long): Result<Long> {
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val configRef = db.collection("config").document("rewards")
+            val txId = newSafeId("spin")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = walletRef.path
+
+            val today = CardCryptoUtils.currentUtcEpochDay()
+
+            val awarded = db.runTransaction { tx ->
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+                if (wallet.lastSpinEpochDay >= today) {
+                    error("استخدمت عجلة الحظ اليوم بالفعل، عد غداً!")
+                }
+                val configSnap = tx.get(configRef)
+                val maxSpin = if (configSnap.exists()) {
+                    (configSnap.getLong("maxSpinReward") ?: 5L).coerceIn(1L, 50L)
+                } else 5L
+
+                val safePrize = prizeAmount.coerceIn(0L, maxSpin)
+
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to wallet.balance + safePrize,
+                        "lastSpinEpochDay" to today,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "counterpartyUid" to "",
+                        "counterpartyName" to "عجلة الحظ",
+                        "type" to "spin_wheel",
+                        "amount" to safePrize,
+                        "title" to if (safePrize > 0L) "ربح من عجلة الحظ" else "حظ أوفر في عجلة الحظ",
+                        "referenceId" to "spin_$today",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                safePrize
+            }.await()
+
+            Result.success(awarded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun redeemGiftCode(rawCode: String): Result<Long> {
+        val code = CardCryptoUtils.normalizeGiftCode(rawCode)
+        if (code.length !in 4..32) {
+            return Result.failure(IllegalArgumentException("أدخل كود هدية صحيح (4 إلى 32 حرف/رقم)."))
+        }
+        var path = "giftCodes/$code"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val codeRef = db.collection("giftCodes").document(code)
+            val redemptionRef = codeRef.collection("redemptions").document(uid)
+            val txId = newSafeId("gift")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = codeRef.path
+
+            val reward = db.runTransaction { tx ->
+                val codeSnap = tx.get(codeRef)
+                if (!codeSnap.exists()) {
+                    error("كود الهدية غير موجود.")
+                }
+                val gift = codeSnap.toObject(GiftCode::class.java)
+                    ?: error("كود الهدية غير صالح.")
+                if (!gift.active) {
+                    error("هذا الكود متوقف حالياً.")
+                }
+                if (gift.usedCount >= gift.maxUses) {
+                    error("انتهت جميع استخدامات هذا الكود.")
+                }
+                val redemptionSnap = tx.get(redemptionRef)
+                if (redemptionSnap.exists()) {
+                    error("لقد استخدمت هذا الكود من قبل (مرة واحدة لكل حساب).")
+                }
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+
+                tx.set(
+                    redemptionRef,
+                    mapOf(
+                        "userId" to uid,
+                        "code" to code,
+                        "rewardAmount" to gift.rewardAmount,
+                        "redeemedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    codeRef,
+                    mapOf(
+                        "usedCount" to gift.usedCount + 1L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to wallet.balance + gift.rewardAmount,
+                        "lastGiftCode" to code,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "counterpartyUid" to "",
+                        "counterpartyName" to code,
+                        "type" to "gift_code",
+                        "amount" to gift.rewardAmount,
+                        "title" to "كود هدية: $code".take(80),
+                        "referenceId" to code,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                gift.rewardAmount
+            }.await()
+
+            Result.success(reward)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---------- Card Themes ----------
+
+    suspend fun equipTheme(themeId: String): Result<Unit> {
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            path = walletRef.path
+            walletRef.update(
+                mapOf(
+                    "activeTheme" to themeId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unlockAndEquipTheme(themeId: String): Result<Unit> {
+        val theme = CardThemeCatalog.byId(themeId)
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val txId = newSafeId("theme")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = walletRef.path
+
+            db.runTransaction { tx ->
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+                if (themeId in wallet.unlockedThemes) {
+                    error("هذا الثيم مفتوح بالفعل.")
+                }
+                if (wallet.balance < theme.priceMc) {
+                    error("تحتاج ${theme.priceMc} MC لفتح ثيم «${theme.titleAr}».")
+                }
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to wallet.balance - theme.priceMc,
+                        "unlockedThemes" to (wallet.unlockedThemes + themeId),
+                        "activeTheme" to themeId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "counterpartyUid" to "",
+                        "counterpartyName" to "متجر الثيمات",
+                        "type" to "theme_unlock",
+                        "amount" to -theme.priceMc,
+                        "title" to "فتح ثيم: ${theme.titleAr}".take(80),
+                        "referenceId" to themeId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---------- Server-Verified Developer Controls ----------
+
+    suspend fun developerAdjustBalance(
+        targetUid: String,
+        delta: Long,
+        reason: String
+    ): Result<Long> {
+        val path = "wallets/$targetUid"
+        return try {
+            val devUid = requireUserId()
+            require(delta != 0L) { "قيمة التعديل يجب ألا تكون صفراً." }
+            val walletRef = db.collection("wallets").document(targetUid)
+            val txId = newSafeId("dev")
+            val txRef = walletRef.collection("transactions").document(txId)
+            val safeReason = reason.trim().take(60).ifBlank {
+                if (delta > 0) "إضافة من المطور" else "خصم من المطور"
+            }
+
+            val updatedBalance = db.runTransaction { tx ->
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير موجودة.")
+                val newBal = (wallet.balance + delta).coerceAtLeast(0L)
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to newBal,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to targetUid,
+                        "counterpartyUid" to devUid,
+                        "counterpartyName" to "المطور",
+                        "type" to "dev_adjust",
+                        "amount" to delta,
+                        "title" to safeReason.take(80),
+                        "referenceId" to txId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                newBal
+            }.await()
+
+            Result.success(updatedBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun developerCreateGiftCode(
+        rawCode: String,
+        rewardAmount: Long,
+        maxUses: Long,
+        description: String
+    ): Result<Unit> {
+        val code = CardCryptoUtils.normalizeGiftCode(rawCode)
+        if (code.length !in 4..32) {
+            return Result.failure(IllegalArgumentException("الكود يجب أن يكون 4 إلى 32 حرف إنجليزي أو رقم."))
+        }
+        val path = "giftCodes/$code"
+        return try {
+            val devUid = requireUserId()
+            require(rewardAmount in 1L..5000L) { "المكافأة يجب أن تكون بين 1 و 5000 MC." }
+            require(maxUses in 1L..100000L) { "عدد الاستخدامات يجب أن يكون بين 1 و 100,000." }
+            val ref = db.collection("giftCodes").document(code)
+            if (ref.get().await().exists()) {
+                return Result.failure(IllegalStateException("هذا الكود موجود بالفعل."))
+            }
+            ref.set(
+                mapOf(
+                    "code" to code,
+                    "rewardAmount" to rewardAmount,
+                    "maxUses" to maxUses,
+                    "usedCount" to 0L,
+                    "active" to true,
+                    "description" to description.trim().take(80),
+                    "createdBy" to devUid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun developerToggleGiftCode(code: String, active: Boolean): Result<Unit> {
+        val path = "giftCodes/$code"
+        return try {
+            requireUserId()
+            db.collection("giftCodes").document(code).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun developerDeleteGiftCode(code: String): Result<Unit> {
+        val path = "giftCodes/$code"
+        return try {
+            requireUserId()
+            db.collection("giftCodes").document(code).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun developerUpdateRewardsConfig(
+        dailyRewardAmount: Long,
+        maxSpinReward: Long,
+        spinCooldownEnabled: Boolean
+    ): Result<Unit> {
+        val path = "config/rewards"
+        return try {
+            val devUid = requireUserId()
+            require(dailyRewardAmount in 1L..50L) { "المكافأة اليومية بين 1 و 50 MC." }
+            require(maxSpinReward in 1L..50L) { "أقصى ربح للعجلة بين 1 و 50 MC." }
+            db.collection("config").document("rewards").set(
+                mapOf(
+                    "dailyRewardAmount" to dailyRewardAmount,
+                    "maxSpinReward" to maxSpinReward,
+                    "spinCooldownEnabled" to spinCooldownEnabled,
+                    "updatedBy" to devUid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    companion object {
+        const val DEVELOPER_EMAIL = "mido11mb@gmail.com"
+    }
+}

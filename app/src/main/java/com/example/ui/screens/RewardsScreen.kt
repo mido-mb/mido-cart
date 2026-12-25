@@ -1,0 +1,505 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.RewardsConfig
+import com.example.data.model.Wallet
+import com.example.data.util.CardCryptoUtils
+import com.example.ui.components.MidoCoin3D
+import com.example.ui.components.StampedBadge
+import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.MidoDeepBlue
+import com.example.ui.theme.MidoGold
+import com.example.ui.theme.MidoGoldDeep
+import com.example.ui.theme.MidoSkyBlue
+import com.example.ui.theme.MidoSkyLight
+import com.example.ui.theme.MidoSuccessGreen
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+@Composable
+fun RewardsScreen(
+    wallet: Wallet?,
+    config: RewardsConfig,
+    isBusy: Boolean,
+    onClaimDailyReward: () -> Unit,
+    onClaimSpinReward: (Long) -> Unit,
+    onRedeemGiftCode: (String, onSuccess: () -> Unit) -> Unit
+) {
+    val today = CardCryptoUtils.currentUtcEpochDay()
+    val dailyClaimedToday = (wallet?.lastDailyClaimEpochDay ?: 0L) >= today
+    val spinDoneToday = (wallet?.lastSpinEpochDay ?: 0L) >= today
+
+    // Hard-to-earn weighted wheel slices clamped safely to developer's maxSpinReward
+    val maxSpin = config.maxSpinReward.coerceIn(1L, 50L)
+    val wheelSegments = remember(maxSpin) {
+        listOf(
+            0L,
+            1L.coerceAtMost(maxSpin),
+            2L.coerceAtMost(maxSpin),
+            0L,
+            1L.coerceAtMost(maxSpin),
+            maxSpin,
+            1L.coerceAtMost(maxSpin),
+            3L.coerceAtMost(maxSpin)
+        )
+    }
+
+    val wheelRotation = remember { Animatable(0f) }
+    var isSpinning by remember { mutableStateOf(false) }
+    var lastSpinResult by remember { mutableStateOf<Long?>(null) }
+    var giftCodeInput by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Text(
+            text = "مركز المكافآت",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = "كسب عملات MC نادر وثمين — استفد من فرصتك اليومية.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // 1. Daily Reward Card with Stamped Badge (inspired by video 00:13–00:15!)
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MidoSkyBlue.copy(alpha = 0.14f),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarToday,
+                                    contentDescription = "المكافأة اليومية",
+                                    tint = MidoSkyBlue,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "المكافأة اليومية",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "هدية صغيرة مرة كل 24 ساعة: +${config.dailyRewardAmount} MC",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Button(
+                        onClick = onClaimDailyReward,
+                        enabled = !dailyClaimedToday && !isBusy,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = MidoDeepBlue),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("claim_daily_reward_button")
+                    ) {
+                        MidoCoin3D(size = 22.dp, animateGleam = false)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (dailyClaimedToday) "تم الاستلام اليوم — عد غداً"
+                            else "استلام +${config.dailyRewardAmount} MC",
+                            fontFamily = CairoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (dailyClaimedToday) {
+                    StampedBadge(
+                        label = "مُستلَم ✓",
+                        color = MidoSuccessGreen,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp)
+                    )
+                }
+            }
+        }
+
+        // 2. Lucky Spin Wheel Card
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MidoGoldDeep.copy(alpha = 0.14f),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Casino,
+                                    contentDescription = "عجلة الحظ",
+                                    tint = MidoGoldDeep,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "عجلة الحظ اليومية",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "أعلى جائزة ممكنة: $maxSpin MC (فرصة واحدة يومياً)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    // Wheel + Top Pointer
+                    Box(
+                        modifier = Modifier.size(240.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val count = wheelSegments.size
+                            val sweep = 360f / count
+                            val radius = size.minDimension / 2f - 8.dp.toPx()
+                            val topLeft = Offset(
+                                (size.width - radius * 2f) / 2f,
+                                (size.height - radius * 2f) / 2f
+                            )
+                            val arcSize = Size(radius * 2f, radius * 2f)
+
+                            rotate(degrees = wheelRotation.value) {
+                                for (i in 0 until count) {
+                                    val start = i * sweep - 90f
+                                    val color = when {
+                                        wheelSegments[i] == maxSpin -> MidoGold
+                                        i % 2 == 0 -> MidoDeepBlue
+                                        else -> MidoSkyBlue
+                                    }
+                                    drawArc(
+                                        color = color,
+                                        startAngle = start,
+                                        sweepAngle = sweep,
+                                        useCenter = true,
+                                        topLeft = topLeft,
+                                        size = arcSize
+                                    )
+                                    // Label inside slice
+                                    val midRad = (start + sweep / 2f) * (PI / 180.0)
+                                    val lx = size.width / 2f + (radius * 0.62f * cos(midRad)).toFloat()
+                                    val ly = size.height / 2f + (radius * 0.62f * sin(midRad)).toFloat()
+                                    val textPaint = android.graphics.Paint().apply {
+                                        this.color = if (wheelSegments[i] == maxSpin)
+                                            android.graphics.Color.rgb(39, 23, 2)
+                                        else android.graphics.Color.WHITE
+                                        textSize = 15.sp.toPx()
+                                        textAlign = android.graphics.Paint.Align.CENTER
+                                        isFakeBoldText = true
+                                        isAntiAlias = true
+                                    }
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        "${wheelSegments[i]} MC",
+                                        lx,
+                                        ly + 5.dp.toPx(),
+                                        textPaint
+                                    )
+                                }
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = radius,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4.dp.toPx())
+                                )
+                            }
+
+                            // Top metallic pointer triangle
+                            val ptr = Path().apply {
+                                moveTo(size.width / 2f, 24.dp.toPx())
+                                lineTo(size.width / 2f - 12.dp.toPx(), 0f)
+                                lineTo(size.width / 2f + 12.dp.toPx(), 0f)
+                                close()
+                            }
+                            drawPath(ptr, color = Color(0xFFDC2626))
+                        }
+
+                        // Center hub coin
+                        MidoCoin3D(size = 52.dp, goldVariant = true)
+                    }
+
+                    if (lastSpinResult != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = if (lastSpinResult!! > 0L)
+                                "مبروك! حصلت على +${lastSpinResult} MC"
+                            else "حظ أوفر في المحاولة القادمة!",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (lastSpinResult!! > 0L) MidoSuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            if (isSpinning || spinDoneToday) return@Button
+                            isSpinning = true
+                            lastSpinResult = null
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                            // Weighted toward small rewards (hard to earn!)
+                            val roll = Random.nextInt(100)
+                            val targetIndex = when {
+                                roll < 30 -> 0 // 0 MC
+                                roll < 52 -> 1 // 1 MC
+                                roll < 68 -> 3 // 0 MC
+                                roll < 82 -> 4 // 1 MC
+                                roll < 91 -> 2 // 2 MC
+                                roll < 97 -> 7 // 3 MC
+                                else -> 5      // Jackpot (maxSpin MC)
+                            }
+                            val prize = wheelSegments[targetIndex]
+                            val sweep = 360f / wheelSegments.size
+                            val sliceCenterAngle = targetIndex * sweep + sweep / 2f
+                            val desiredFinalMod = (360f - sliceCenterAngle) % 360f
+                            val currentMod = ((wheelRotation.value % 360f) + 360f) % 360f
+                            val extra = (desiredFinalMod - currentMod + 360f) % 360f
+                            val targetAngle = wheelRotation.value + 360f * 5f + extra
+
+                            scope.launch {
+                                wheelRotation.animateTo(
+                                    targetValue = targetAngle,
+                                    animationSpec = tween(
+                                        durationMillis = 3600,
+                                        easing = CubicBezierEasing(0.12f, 0.8f, 0.2f, 1f)
+                                    )
+                                )
+                                isSpinning = false
+                                lastSpinResult = prize
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onClaimSpinReward(prize)
+                            }
+                        },
+                        enabled = !spinDoneToday && !isSpinning && !isBusy,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MidoSkyBlue,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("spin_wheel_button")
+                    ) {
+                        Text(
+                            text = when {
+                                isSpinning -> "جارٍ التدوير..."
+                                spinDoneToday -> "تم التدوير اليوم — عد غداً"
+                                else -> "أدِر العجلة الآن"
+                            },
+                            fontFamily = CairoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (spinDoneToday && !isSpinning) {
+                    StampedBadge(
+                        label = "مُستخدَمة ✓",
+                        color = MidoDeepBlue,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp)
+                    )
+                }
+            }
+        }
+
+        // 3. Gift Code Redemption Card (once per account)
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MidoDeepBlue.copy(alpha = 0.12f),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Redeem,
+                                contentDescription = "كود هدية",
+                                tint = MidoDeepBlue,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "تفعيل كود هدية",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "الأكواد يصنعها المطور • كل حساب يستعمل الكود مرة واحدة",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = giftCodeInput,
+                    onValueChange = { giftCodeInput = it.uppercase().take(32) },
+                    label = { Text("أدخل كود الهدية (مثال: MIDO2026)") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null)
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gift_code_input")
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = {
+                        onRedeemGiftCode(giftCodeInput) {
+                            giftCodeInput = ""
+                        }
+                    },
+                    enabled = giftCodeInput.trim().length >= 4 && !isBusy,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MidoDeepBlue),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("redeem_gift_code_button")
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "تفعيل الكود",
+                            fontFamily = CairoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+    }
+}
