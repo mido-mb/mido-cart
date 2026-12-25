@@ -1,4 +1,4 @@
-name: Build Mido Wallet APK
+name: Build MIDO CART APK
 on:
   workflow_dispatch:
   push:
@@ -25,7 +25,7 @@ jobs:
           if [ ! -f .signing/upload.jks ]; then
             PASS=$(openssl rand -hex 24)
             printf '%s' "$PASS" > .signing/pass.txt
-            keytool -genkeypair -v -keystore .signing/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=MIDO STUDIO, O=MIDO, C=DZ"
+            keytool -genkeypair -v -keystore .signing/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=Mido Wallet, O=MIDO STUDIO, C=DZ"
           fi
           PASS=$(cat .signing/pass.txt)
           echo "::add-mask::$PASS"
@@ -33,7 +33,7 @@ jobs:
           echo "STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
           keytool -list -v -keystore .signing/upload.jks -alias upload -storepass "$PASS" | grep -E 'SHA1:|SHA256:'
-      - name: Write google-services.json from CI secret
+      - name: Restore Firebase config from secret
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -50,17 +50,17 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
           echo "Built: $APK"
-          cp "$APK" Mido-Wallet-v1.1.apk
-          ls -lh Mido-Wallet-v1.1.apk
+          cp "$APK" MIDO-CART-v1.2.apk
+          ls -lh MIDO-CART-v1.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Mido-Wallet-APK
-          path: Mido-Wallet-v1.1.apk
+          name: MIDO-CART-APK
+          path: MIDO-CART-v1.2.apk
       - name: Publish release
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: 'محفظة ميدو v1.1'
-          body: 'محفظة ميدو v1.1 — 20 ثيم للكرت، تسجيل دخول بـ Google، تحويلات QR، مكافآت وصدارة.'
-          files: Mido-Wallet-v1.1.apk
+          tag_name: v1.2.0
+          name: 'MIDO CART v1.2'
+          body: 'MIDO CART v1.2 — اسم جديد للتطبيق + نظام تحديث إجباري من داخل التطبيق: كي يخرج تحديث جديد، التطبيق ينزّلو ويثبّتو من الداخل.'
+          files: MIDO-CART-v1.2.apk
