@@ -1,0 +1,66 @@
+name: Build Mido Wallet APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore stable signing key from CI cache
+        uses: actions/cache@v4
+        with:
+          path: .signing
+          key: mido-wallet-signing-v1
+      - name: Prepare signing key (generated once, kept only in CI)
+        run: |
+          mkdir -p .signing
+          if [ ! -f .signing/upload.jks ]; then
+            PASS=$(openssl rand -hex 24)
+            printf '%s' "$PASS" > .signing/pass.txt
+            keytool -genkeypair -v -keystore .signing/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=MIDO STUDIO, O=MIDO, C=DZ"
+          fi
+          PASS=$(cat .signing/pass.txt)
+          echo "::add-mask::$PASS"
+          echo "KEYSTORE_PATH=$PWD/.signing/upload.jks" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          keytool -list -v -keystore .signing/upload.jks -alias upload -storepass "$PASS" | grep -E 'SHA1:|SHA256:'
+      - name: Write google-services.json from CI secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then echo 'Missing GOOGLE_SERVICES_JSON secret'; exit 1; fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+      - name: Install Android SDK 37
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;37.0.0' || true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Build universal release APK
+        run: gradle :app:assembleRelease --stacktrace
+      - name: Prepare APK
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          echo "Built: $APK"
+          cp "$APK" Mido-Wallet-v1.0.apk
+          ls -lh Mido-Wallet-v1.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mido-Wallet-APK
+          path: Mido-Wallet-v1.0.apk
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: 'محفظة ميدو v1.0'
+          body: 'محفظة ميدو — تطبيق أندرويد عربي RTL. تسجيل دخول بـ Google، تحويلات QR، مكافآت وصدارة.'
+          files: Mido-Wallet-v1.0.apk
