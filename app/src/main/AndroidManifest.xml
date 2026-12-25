@@ -20,5 +20,6 @@
         <activity android:name=".extras.TradingActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="false" android:label="تداول MIDO" android:theme="@android:style/Theme.Material.NoActionBar" />
         <provider android:name=".update.ForcedUpdateInitProvider" android:authorities="${applicationId}.forcedupdate.init" android:exported="false" android:initOrder="100" />
         <provider android:name=".extras.WalletExtrasInitProvider" android:authorities="${applicationId}.extras.init" android:exported="false" android:initOrder="50" />
-    </application>
+    <activity android:name=".extras.ProfileEditActivity" android:exported="false" android:label="تعديل البروفيل" android:theme="@android:style/Theme.Material.NoActionBar" />
+</application>
 </manifest>

@@ -125,6 +125,7 @@ object WalletExtras {
             setPadding((14 * density).toInt(), (6 * density).toInt(), (14 * density).toInt(), (6 * density).toInt())
             setOnClickListener { a.startActivity(Intent(a, target)) }
         }
+        box.addView(btn("👤 البروفيل", ProfileEditActivity::class.java))
         box.addView(btn("📈 تداول", TradingActivity::class.java))
         box.addView(btn("🧾 كشف شهري", MonthlyStatementActivity::class.java))
         val params = FrameLayout.LayoutParams(
