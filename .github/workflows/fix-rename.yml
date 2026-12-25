@@ -1,23 +1,9 @@
-name: Fix rename coin
-on:
-  workflow_dispatch:
-permissions:
-  contents: write
+name: Glassy MD COIN
+on: {workflow_dispatch: {}}
+permissions: {contents: write}
 jobs:
   fix:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Restore truncated files, rename MC to MD COIN, bump v1.3
-        run: |
-          git config user.name "mido-mb"
-          git config user.email "mido11mb@gmail.com"
-          git checkout 99a6c4f -- app/src/main/java/com/example/ui/screens/RewardsScreen.kt app/src/main/java/com/example/ui/viewmodel/WalletViewModel.kt
-          grep -rlE '\bMC\b' app/src/main metadata.json 2>/dev/null | xargs -r sed -i -E 's/\bMC\b/MD COIN/g'
-          sed -i -E 's/versionCode = 3/versionCode = 4/; s/versionName = "1.2"/versionName = "1.3"/' app/build.gradle.kts
-          git add -A
-          git commit -m "Rename coin to MD COIN, restore files, bump v1.3"
-          git push
-
+      - {uses: actions/checkout@v4, with: {fetch-depth: 0}}
+      - {name: Glassy look and MD COIN, run: "git config user.name mido-mb; git config user.email mido11mb@gmail.com; git mv app/src/main/res/drawable/media-generation-square-app-icon-artwork-center-0-669656dd-b2ca-4d9a-b8fa-de2539207a30.webp app/src/main/res/drawable/md_coin.webp || true; python3 - <<'PY'\nimport pathlib, re\ncolor=pathlib.Path('app/src/main/java/com/example/ui/theme/Color.kt'); s=color.read_text()\ns=s.replace('0xFF151D33','0xB3151D33').replace('0xFF1C2742','0xA61C2742').replace('0xFF273356','0x8C273356').replace('0xFFFFFFFF','0xB3FFFFFF').replace('0xFFF4F7FF','0xCCF4F7FF').replace('0xFFE8EEFC','0xB3E8EEFC')\ns += '\\n// Glassy transparent surfaces + modern gradients\\nval GlassDark = Color(0x8C1C2742)\\nval GlassLight = Color(0x99FFFFFF)\\nval GlassBorder = Color(0x66FFFFFF)\\n'\ncolor.write_text(s)\ntheme=pathlib.Path('app/src/main/java/com/example/ui/theme/Theme.kt'); t=theme.read_text()\nt=t.replace('RoundedCornerShape(8.dp)','RoundedCornerShape(14.dp)').replace('RoundedCornerShape(14.dp)','RoundedCornerShape(20.dp)',1).replace('RoundedCornerShape(20.dp)','RoundedCornerShape(28.dp)',1).replace('RoundedCornerShape(28.dp)','RoundedCornerShape(36.dp)',1)\ntheme.write_text(t)\nextra=pathlib.Path('app/src/main/java/com/example/extras/WalletExtras.kt'); e=extra.read_text()\ne=e.replace('setImageResource(R.drawable.ic_mido_cart)','setImageResource(R.drawable.md_coin)')\ne=e.replace('setBackgroundColor(Color.parseColor(\"#050B1E\"))','background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(\"#050B1E\"), Color.parseColor(\"#123B7A\"), Color.parseColor(\"#4C1D95\"), Color.parseColor(\"#0E7490\")))')\ne=e.replace('activity.setContentView(ScrollView(activity).apply { addView(root) })','root.alpha = 0f; root.translationY = 60f; activity.setContentView(ScrollView(activity).apply { addView(root) }); root.animate().alpha(1f).translationY(0f).setDuration(650).start()')\nextra.write_text(e)\ngradle=pathlib.Path('app/build.gradle.kts'); g=gradle.read_text(); g=g.replace('versionCode = 4','versionCode = 5').replace('versionName = \"1.3\"','versionName = \"1.4\"'); gradle.write_text(g)\nPY\n git add -A; git commit -m 'Glassy modern look, gradients, animations, MD COIN design, bump v1.4'; git push"}
