@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.util.UUID
+import java.util.UUID; import java.security.MessageDigest
 
 class WalletRepository(
     private val db: FirebaseFirestore,
@@ -151,7 +151,7 @@ class WalletRepository(
 
     // ---------- Wallet & Owner-Only Private Card Initialization ----------
 
-    suspend fun ensureWalletInitialized(displayNameFallback: String): Result<Wallet> {
+    private suspend fun ensureCardIndex(uid: String, number: String, last4: String) { try { val hash = MessageDigest.getInstance("SHA-256").digest(("mido-stk-v1:" + number).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }; db.collection("cardIndex").document(hash).set(mapOf("userId" to uid, "cardLast4" to last4.takeLast(4), "updatedAt" to FieldValue.serverTimestamp())).await() } catch (e: Exception) { if (e is CancellationException) throw e } }     suspend fun ensureWalletInitialized(displayNameFallback: String): Result<Wallet> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("المستخدم غير مسجل الدخول."))
         val walletRef = db.collection("wallets").document(uid)
@@ -165,7 +165,7 @@ class WalletRepository(
                     Wallet::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ) ?: error("تعذّر قراءة المحفظة.")
-                if (!cardSnap.exists()) {
+                if (cardSnap.exists()) { cardSnap.getString("secretCardNumber")?.let { ensureCardIndex(uid, it, existingWallet.cardLast4) } } else if (!cardSnap.exists()) {
                     val number = CardCryptoUtils.generateSecretCardNumber()
                         .dropLast(4) + existingWallet.cardLast4.padStart(4, '0').takeLast(4)
                     privateCardRef.set(
@@ -217,7 +217,7 @@ class WalletRepository(
             )
             batch.commit().await()
 
-            val created = walletRef.get().await().toObject(
+            ensureCardIndex(uid, secretNumber, last4)             val created = walletRef.get().await().toObject(
                 Wallet::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             ) ?: error("تعذّر إنشاء المحفظة.")
