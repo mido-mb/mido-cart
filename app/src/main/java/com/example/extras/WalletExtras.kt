@@ -193,17 +193,17 @@ private fun screen(activity: Activity, title: String): LinearLayout {
     val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
         layoutDirection = View.LAYOUT_DIRECTION_RTL
-        setPadding(56, 56, 56, 56); setBackgroundColor(Color.parseColor("#050B1E"))
+        setPadding(56, 56, 56, 56); background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#050B1E"), Color.parseColor("#123B7A"), Color.parseColor("#4C1D95"), Color.parseColor("#0E7490")))
     }
     root.addView(ImageView(activity).apply {
-        setImageResource(R.drawable.ic_mido_cart)
+        setImageResource(R.drawable.md_coin)
         layoutParams = LinearLayout.LayoutParams(260, 260)
     })
     root.addView(TextView(activity).apply {
         text = title; textSize = 27f; gravity = Gravity.CENTER
         setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD); setPadding(0, 24, 0, 16)
     })
-    activity.setContentView(ScrollView(activity).apply { addView(root) })
+    root.alpha = 0f; root.translationY = 60f; activity.setContentView(ScrollView(activity).apply { addView(root) }); root.animate().alpha(1f).translationY(0f).setDuration(650).start()
     return root
 }
 
