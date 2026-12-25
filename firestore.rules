@@ -60,15 +60,30 @@ service cloud.firestore {
     }
 
     function isValidThemeId(themeId) {
-      return themeId in ['royal_blue', 'glacier_sky', 'midnight_sapphire', 'ocean_aurora', 'mido_gold'];
+      return themeId in ['royal_blue', 'glacier_sky', 'emerald_forest', 'sunset_coral', 'midnight_sapphire', 'violet_nebula', 'rose_quartz', 'crimson_ruby', 'amber_desert', 'turquoise_lagoon', 'ocean_aurora', 'mint_fresh', 'carbon_black', 'silver_platinum', 'algeria_green', 'neon_cyber', 'galaxy_purple', 'mido_gold', 'diamond_ice', 'obsidian_gold'];
     }
 
     function themePrice(themeId) {
       return themeId == 'royal_blue' ? 0
         : themeId == 'glacier_sky' ? 15
+        : themeId == 'emerald_forest' ? 20
+        : themeId == 'sunset_coral' ? 25
         : themeId == 'midnight_sapphire' ? 30
+        : themeId == 'violet_nebula' ? 35
+        : themeId == 'rose_quartz' ? 40
+        : themeId == 'crimson_ruby' ? 45
+        : themeId == 'amber_desert' ? 50
+        : themeId == 'turquoise_lagoon' ? 55
         : themeId == 'ocean_aurora' ? 60
+        : themeId == 'mint_fresh' ? 65
+        : themeId == 'carbon_black' ? 75
+        : themeId == 'silver_platinum' ? 80
+        : themeId == 'algeria_green' ? 85
+        : themeId == 'neon_cyber' ? 90
+        : themeId == 'galaxy_purple' ? 100
         : themeId == 'mido_gold' ? 120
+        : themeId == 'diamond_ice' ? 150
+        : themeId == 'obsidian_gold' ? 200
         : 999999999;
     }
 
@@ -102,7 +117,7 @@ service cloud.firestore {
              data.avatarColorHex is string && data.avatarColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
              data.balance is int && data.balance >= 0 && data.balance <= 1000000000 &&
              data.activeTheme is string && isValidThemeId(data.activeTheme) &&
-             data.unlockedThemes is list && data.unlockedThemes.size() >= 1 && data.unlockedThemes.size() <= 10 &&
+             data.unlockedThemes is list && data.unlockedThemes.size() >= 1 && data.unlockedThemes.size() <= 20 &&
              (data.unlockedThemes[0] is string) &&
              data.activeTheme in data.unlockedThemes &&
              data.lastDailyClaimEpochDay is int && data.lastDailyClaimEpochDay >= 0 &&

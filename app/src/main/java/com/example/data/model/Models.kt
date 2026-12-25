@@ -90,9 +90,24 @@ object CardThemeCatalog {
     val all: List<CardThemeOption> = listOf(
         CardThemeOption("royal_blue", "أزرق ميدو الملكي", "الكرت الكلاسيكي الفاخر", 0L),
         CardThemeOption("glacier_sky", "سماء الفجر", "تدرّج أزرق فاتح جليدي", 15L),
+        CardThemeOption("emerald_forest", "زمرد الغابة", "أخضر زمردي عميق وفاخر", 20L),
+        CardThemeOption("sunset_coral", "غروب مرجاني", "دفء الغروب البرتقالي والوردي", 25L),
         CardThemeOption("midnight_sapphire", "الياقوت الليلي", "فخامة الأزرق الداكن", 30L),
+        CardThemeOption("violet_nebula", "سديم بنفسجي", "بنفسجي كوني غامض", 35L),
+        CardThemeOption("rose_quartz", "كوارتز وردي", "وردي ناعم أنيق", 40L),
+        CardThemeOption("crimson_ruby", "ياقوت أحمر", "أحمر ملكي جريء", 45L),
+        CardThemeOption("amber_desert", "كهرمان الصحراء", "ذهبي رملي من صحراء الجزائر", 50L),
+        CardThemeOption("turquoise_lagoon", "فيروز البحيرة", "فيروزي صافٍ ومنعش", 55L),
         CardThemeOption("ocean_aurora", "أورورا المحيط", "وميض سيان ومحيط هادئ", 60L),
-        CardThemeOption("mido_gold", "ذهبي النخبة", "بطاقة ميدو الذهبية النادرة", 120L)
+        CardThemeOption("mint_fresh", "نعناع منعش", "أخضر نعناعي خفيف ومشرق", 65L),
+        CardThemeOption("carbon_black", "أسود كربوني", "أسود مطفي عصري", 75L),
+        CardThemeOption("silver_platinum", "فضي بلاتيني", "لمعة فضية راقية", 80L),
+        CardThemeOption("algeria_green", "أخضر الجزائر", "أخضر وأبيض بفخر جزائري", 85L),
+        CardThemeOption("neon_cyber", "نيون سايبر", "نيون مستقبلي نابض", 90L),
+        CardThemeOption("galaxy_purple", "مجرة بنفسجية", "ألوان المجرة العميقة", 100L),
+        CardThemeOption("mido_gold", "ذهبي النخبة", "بطاقة ميدو الذهبية النادرة", 120L),
+        CardThemeOption("diamond_ice", "ألماس جليدي", "بريق ألماسي بارد وفاخر", 150L),
+        CardThemeOption("obsidian_gold", "أوبسيديان ذهبي", "أسود بركاني بخطوط ذهبية", 200L)
     )
 
     fun priceOf(themeId: String): Long =

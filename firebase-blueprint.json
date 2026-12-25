@@ -25,9 +25,9 @@
         "balance": { "type": "integer", "description": "Non-negative MC coin balance." },
         "activeTheme": {
           "type": "string",
-          "enum": ["royal_blue", "glacier_sky", "midnight_sapphire", "ocean_aurora", "mido_gold"]
+          "enum": ["royal_blue", "glacier_sky", "emerald_forest", "sunset_coral", "midnight_sapphire", "violet_nebula", "rose_quartz", "crimson_ruby", "amber_desert", "turquoise_lagoon", "ocean_aurora", "mint_fresh", "carbon_black", "silver_platinum", "algeria_green", "neon_cyber", "galaxy_purple", "mido_gold", "diamond_ice", "obsidian_gold"]
         },
-        "unlockedThemes": { "type": "array", "description": "Bounded list (1..10) of unlocked card theme IDs." },
+        "unlockedThemes": { "type": "array", "description": "Bounded list (1..20) of unlocked card theme IDs." },
         "lastDailyClaimEpochDay": { "type": "integer", "description": "UTC epoch day of last daily reward claim." },
         "lastSpinEpochDay": { "type": "integer", "description": "UTC epoch day of last lucky wheel spin." },
         "lastTransferTxId": { "type": "string", "description": "ID of last outgoing transfer receipt." },

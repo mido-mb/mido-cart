@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.util.UUID; import java.security.MessageDigest
+import java.util.UUID
+import java.security.MessageDigest
 
 class WalletRepository(
     private val db: FirebaseFirestore,
