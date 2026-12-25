@@ -382,7 +382,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Card index for server-verified game top-ups: doc id is SHA-256('mido-stk-v1:'+cardNumber), never the number itself.     match /cardIndex/{hash} {       allow get: if hash.size() == 64;       allow list: if false;       allow create, update: if isSignedIn() && hash.size() == 64 && incoming().keys().hasOnly(['userId', 'cardLast4', 'updatedAt']) && incoming().userId == request.auth.uid && incoming().cardLast4.matches('^[0-9]{4}$') && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;       allow delete: if isSignedIn() && existing().userId == request.auth.uid;     }      // Developer gift codes (cannot be listed by regular users; single lookup by exact code).
+    /* Card index for server-verified game top-ups: doc id is a SHA-256 hash, never the number itself. */     match /cardIndex/{hash} {       allow get: if hash.size() == 64;       allow list: if false;       allow create, update: if isSignedIn() && hash.size() == 64 && incoming().keys().hasOnly(['userId', 'cardLast4', 'updatedAt']) && incoming().userId == request.auth.uid && incoming().cardLast4.matches('^[0-9]{4}$') && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;       allow delete: if isSignedIn() && existing().userId == request.auth.uid;     }      // Developer gift codes (cannot be listed by regular users; single lookup by exact code).
     match /giftCodes/{code} {
       allow get: if isSignedIn() && isValidCode(code);
       allow list: if isDeveloper();
