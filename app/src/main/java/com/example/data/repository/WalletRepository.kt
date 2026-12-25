@@ -284,7 +284,7 @@ class WalletRepository(
                 "لا يمكنك التحويل إلى نفس محفظتك."
             }
             require(amount in 1L..1_000_000L) {
-                "المبلغ يجب أن يكون بين 1 و 1,000,000 MC."
+                "المبلغ يجب أن يكون بين 1 و 1,000,000 MD COIN."
             }
             val cleanNote = note.trim().take(80)
             val txId = newSafeId("qr")
@@ -617,7 +617,7 @@ class WalletRepository(
                     error("هذا الثيم مفتوح بالفعل.")
                 }
                 if (wallet.balance < theme.priceMc) {
-                    error("تحتاج ${theme.priceMc} MC لفتح ثيم «${theme.titleAr}».")
+                    error("تحتاج ${theme.priceMc} MD COIN لفتح ثيم «${theme.titleAr}».")
                 }
                 tx.update(
                     walletRef,
@@ -719,7 +719,7 @@ class WalletRepository(
         val path = "giftCodes/$code"
         return try {
             val devUid = requireUserId()
-            require(rewardAmount in 1L..5000L) { "المكافأة يجب أن تكون بين 1 و 5000 MC." }
+            require(rewardAmount in 1L..5000L) { "المكافأة يجب أن تكون بين 1 و 5000 MD COIN." }
             require(maxUses in 1L..100000L) { "عدد الاستخدامات يجب أن يكون بين 1 و 100,000." }
             val ref = db.collection("giftCodes").document(code)
             if (ref.get().await().exists()) {
@@ -788,8 +788,8 @@ class WalletRepository(
         val path = "config/rewards"
         return try {
             val devUid = requireUserId()
-            require(dailyRewardAmount in 1L..50L) { "المكافأة اليومية بين 1 و 50 MC." }
-            require(maxSpinReward in 1L..50L) { "أقصى ربح للعجلة بين 1 و 50 MC." }
+            require(dailyRewardAmount in 1L..50L) { "المكافأة اليومية بين 1 و 50 MD COIN." }
+            require(maxSpinReward in 1L..50L) { "أقصى ربح للعجلة بين 1 و 50 MD COIN." }
             db.collection("config").document("rewards").set(
                 mapOf(
                     "dailyRewardAmount" to dailyRewardAmount,

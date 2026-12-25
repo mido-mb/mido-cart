@@ -105,7 +105,7 @@ fun LeaderboardScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "أعلى 25 محفظة في رصيد عملات MC (الأرقام السرية مخفية بالكامل)",
+                    text = "أعلى 25 محفظة في رصيد عملات MD COIN (الأرقام السرية مخفية بالكامل)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -246,7 +246,7 @@ fun LeaderboardScreen(
                                     Spacer(Modifier.width(6.dp))
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                         Text(
-                                            text = "${CardCryptoUtils.formatMc(wallet.balance)} MC",
+                                            text = "${CardCryptoUtils.formatMc(wallet.balance)} MD COIN",
                                             fontFamily = SpaceGroteskFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 15.sp,
@@ -316,7 +316,7 @@ fun ThemesStoreScreen(
                         Spacer(Modifier.width(6.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = "${CardCryptoUtils.formatMc(balance)} MC",
+                                text = "${CardCryptoUtils.formatMc(balance)} MD COIN",
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -399,7 +399,7 @@ fun ThemesStoreScreen(
                                         Spacer(Modifier.width(6.dp))
                                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                             Text(
-                                                text = "${option.priceMc} MC",
+                                                text = "${option.priceMc} MD COIN",
                                                 fontFamily = SpaceGroteskFontFamily,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -522,7 +522,7 @@ fun DeveloperPanelScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "الرصيد الحالي: ${CardCryptoUtils.formatMc(target.balance)} MC",
+                        text = "الرصيد الحالي: ${CardCryptoUtils.formatMc(target.balance)} MD COIN",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -554,7 +554,7 @@ fun DeveloperPanelScreen(
                     OutlinedTextField(
                         value = amountStr,
                         onValueChange = { amountStr = it.filter { c -> c.isDigit() }.take(7) },
-                        label = { Text("الكمية (MC)") },
+                        label = { Text("الكمية (MD COIN)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -606,7 +606,7 @@ private fun DeveloperBalancesTab(
     ) {
         item {
             Text(
-                text = "اضغط على أي محفظة لإضافة أو خصم عملات MC (يتحقق السيرفر من حسابك Google تلقائياً).",
+                text = "اضغط على أي محفظة لإضافة أو خصم عملات MD COIN (يتحقق السيرفر من حسابك Google تلقائياً).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -647,7 +647,7 @@ private fun DeveloperBalancesTab(
                             ) {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     Text(
-                                        text = "${CardCryptoUtils.formatMc(wallet.balance)} MC",
+                                        text = "${CardCryptoUtils.formatMc(wallet.balance)} MD COIN",
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -707,7 +707,7 @@ private fun DeveloperGiftCodesTab(
                         OutlinedTextField(
                             value = reward,
                             onValueChange = { reward = it.filter { c -> c.isDigit() }.take(4) },
-                            label = { Text("القيمة MC") },
+                            label = { Text("القيمة MD COIN") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -777,7 +777,7 @@ private fun DeveloperGiftCodesTab(
                                     )
                                 }
                                 Text(
-                                    text = "+${item.rewardAmount} MC • مستعمل: ${item.usedCount}/${item.maxUses}",
+                                    text = "+${item.rewardAmount} MD COIN • مستعمل: ${item.usedCount}/${item.maxUses}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -841,7 +841,7 @@ private fun DeveloperRewardsConfigTab(
                 OutlinedTextField(
                     value = dailyStr,
                     onValueChange = { dailyStr = it.filter { c -> c.isDigit() }.take(2) },
-                    label = { Text("قيمة المكافأة اليومية (1 إلى 50 MC)") },
+                    label = { Text("قيمة المكافأة اليومية (1 إلى 50 MD COIN)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -849,7 +849,7 @@ private fun DeveloperRewardsConfigTab(
                 OutlinedTextField(
                     value = spinMaxStr,
                     onValueChange = { spinMaxStr = it.filter { c -> c.isDigit() }.take(2) },
-                    label = { Text("أعلى جائزة في عجلة الحظ (1 إلى 50 MC)") },
+                    label = { Text("أعلى جائزة في عجلة الحظ (1 إلى 50 MD COIN)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

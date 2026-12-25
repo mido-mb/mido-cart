@@ -87,7 +87,7 @@ import kotlin.math.abs
 
 /**
  * Generates a real scannable QR code matrix with high error correction (H) so the central
- * MC coin emblem looks like the attached video (00:07–00:11) while staying 100% scannable!
+ * MD COIN coin emblem looks like the attached video (00:07–00:11) while staying 100% scannable!
  */
 @Composable
 fun MidoQrCodeCanvas(
@@ -148,7 +148,7 @@ fun MidoQrCodeCanvas(
                 for (c in 0 until cols) {
                     if (!matrix[r][c]) continue
                     val distFromCenter = abs(r - centerR) + abs(c - centerC)
-                    // Reserve crisp circular center slot for the MC coin emblem
+                    // Reserve crisp circular center slot for the MD COIN coin emblem
                     val euclidean = kotlin.math.sqrt(
                         (r - centerR) * (r - centerR) + (c - centerC) * (c - centerC)
                     )
@@ -177,7 +177,7 @@ fun MidoQrCodeCanvas(
             }
         }
 
-        // Gleaming MC Coin centered directly inside the QR code
+        // Gleaming MD COIN Coin centered directly inside the QR code
         Surface(
             shape = CircleShape,
             color = backgroundColor,

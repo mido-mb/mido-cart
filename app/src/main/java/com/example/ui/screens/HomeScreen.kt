@@ -196,7 +196,7 @@ fun HomeScreen(
                         MidoCoin3D(size = 30.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "رصيد عملات MC",
+                            text = "رصيد عملات MD COIN",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -480,7 +480,7 @@ fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "ابدأ بجمع أول عملات MC من المكافأة اليومية أو عجلة الحظ!",
+                                    text = "ابدأ بجمع أول عملات MD COIN من المكافأة اليومية أو عجلة الحظ!",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -606,8 +606,8 @@ private fun TransactionRowCard(tx: WalletTransaction) {
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
-                    text = if (isPositive) "+${CardCryptoUtils.formatMc(tx.amount)} MC"
-                    else "${CardCryptoUtils.formatMc(tx.amount)} MC",
+                    text = if (isPositive) "+${CardCryptoUtils.formatMc(tx.amount)} MD COIN"
+                    else "${CardCryptoUtils.formatMc(tx.amount)} MD COIN",
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,

@@ -159,7 +159,7 @@ fun AuthScreen(
             Spacer(Modifier.height(14.dp))
 
             Text(
-                text = "بطاقتك الذكية بعملات MC",
+                text = "بطاقتك الذكية بعملات MD COIN",
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center

@@ -181,7 +181,7 @@ fun ReceiveQrScreen(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "امسح الرمز لإرسال عملات MC مباشرة",
+                    text = "امسح الرمز لإرسال عملات MD COIN مباشرة",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
@@ -216,7 +216,7 @@ fun ReceiveQrScreen(
                         type = "text/plain"
                         putExtra(
                             Intent.EXTRA_TEXT,
-                            "استلم عملات MC على محفظة ميدو:\n$qrPayload"
+                            "استلم عملات MD COIN على محفظة ميدو:\n$qrPayload"
                         )
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "مشاركة رمز الدفع"))
@@ -239,7 +239,7 @@ fun ReceiveQrScreen(
 /**
  * QR-Only Send Flow:
  * Step 1: Live CameraX + ML Kit QR Scanner (or Photo Picker) — NO manual card number entry!
- * Step 2: Video's signature Rotary MC Coin Dial (00:03–00:06) with fling-up launch gesture!
+ * Step 2: Video's signature Rotary MD COIN Coin Dial (00:03–00:06) with fling-up launch gesture!
  */
 @Composable
 fun QrSendFlowScreen(
@@ -275,7 +275,7 @@ fun QrSendFlowScreen(
                 )
             }
             Text(
-                text = if (scannedRecipient == null) "مسح كرت QR" else "إرسال عملات MC",
+                text = if (scannedRecipient == null) "مسح كرت QR" else "إرسال عملات MD COIN",
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(start = 6.dp)
             )
@@ -330,7 +330,7 @@ fun QrSendFlowScreen(
 
 /**
  * Directly inspired by the attached video (00:03–00:06):
- * Turn the circular coin ring to dial the MC amount, then launch upward or tap Send!
+ * Turn the circular coin ring to dial the MD COIN amount, then launch upward or tap Send!
  */
 @Composable
 private fun RotaryCoinTransferDial(
@@ -418,7 +418,7 @@ private fun RotaryCoinTransferDial(
 
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "رصيدك المتاح: ${CardCryptoUtils.formatMc(myBalance)} MC",
+            text = "رصيدك المتاح: ${CardCryptoUtils.formatMc(myBalance)} MD COIN",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -463,7 +463,7 @@ private fun RotaryCoinTransferDial(
                                     )
                                 }
                             } else {
-                                // Outer ring drag dials the MC amount!
+                                // Outer ring drag dials the MD COIN amount!
                                 val currentAngle =
                                     (atan2(pos.y - cy, pos.x - cx) * 180f / PI).toFloat()
                                 var delta = currentAngle - lastAngle
@@ -513,7 +513,7 @@ private fun RotaryCoinTransferDial(
                 )
             }
 
-            // Center floating MC coin displaying dialed amount
+            // Center floating MD COIN coin displaying dialed amount
             Box(
                 modifier = Modifier
                     .offset { IntOffset(0, launchOffsetY.value.roundToInt()) }
@@ -538,7 +538,7 @@ private fun RotaryCoinTransferDial(
                             color = Color(0xFF271702)
                         )
                         Text(
-                            text = "MC",
+                            text = "MD COIN",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
@@ -582,7 +582,7 @@ private fun RotaryCoinTransferDial(
                     .testTag("dial_minus_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "إنقاص 1 MC")
+                    Icon(Icons.Rounded.Remove, contentDescription = "إنقاص 1 MD COIN")
                 }
             }
 
@@ -625,7 +625,7 @@ private fun RotaryCoinTransferDial(
                     .testTag("dial_plus_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, contentDescription = "زيادة 1 MC")
+                    Icon(Icons.Rounded.Add, contentDescription = "زيادة 1 MD COIN")
                 }
             }
         }
@@ -668,7 +668,7 @@ private fun RotaryCoinTransferDial(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = if (maxAmount < 1L) "رصيدك غير كافٍ"
-                    else "إرسال ${CardCryptoUtils.formatMc(selectedAmount)} MC الآن",
+                    else "إرسال ${CardCryptoUtils.formatMc(selectedAmount)} MD COIN الآن",
                     fontFamily = CairoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp

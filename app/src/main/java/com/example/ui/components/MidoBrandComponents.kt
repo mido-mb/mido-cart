@@ -109,7 +109,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Self-designed metallic MC coin with gleaming bevel, engraved rim notches, and bold MC monogram.
+ * Self-designed metallic MD COIN coin with gleaming bevel, engraved rim notches, and bold MD COIN monogram.
  */
 @Composable
 fun MidoCoin3D(
@@ -137,7 +137,7 @@ fun MidoCoin3D(
     Box(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "عملة MC" },
+            .semantics { contentDescription = "عملة MD COIN" },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -218,7 +218,7 @@ fun MidoCoin3D(
         // Crisp monogram stays LTR and razor sharp
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
-                text = "MC",
+                text = "MD COIN",
                 color = innerText,
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -366,7 +366,7 @@ fun MidoSplashOverlay(
 }
 
 /**
- * Animated tabular MC balance counter with smooth spring ticker.
+ * Animated tabular MD COIN balance counter with smooth spring ticker.
  */
 @Composable
 fun AnimatedBalanceText(
@@ -396,7 +396,7 @@ fun AnimatedBalanceText(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "MC",
+                text = "MD COIN",
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = (fontSizeSp * 0.44f).sp,
@@ -580,7 +580,7 @@ fun MidoWalletCard(
                     ) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = "MIDO MC",
+                                text = "MIDO MD COIN",
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,

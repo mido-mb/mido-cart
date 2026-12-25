@@ -51,7 +51,7 @@ import java.util.UUID
 import kotlin.math.sin
 
 /** MIDO CART extras: fingerprint lock, coin-arrival notifications,
- * monthly statement and a simple simulated trading system (MC only). */
+ * monthly statement and a simple simulated trading system (MD COIN only). */
 object WalletExtras {
     @Volatile var unlocked = false
     private var startedCount = 0
@@ -170,7 +170,7 @@ object WalletExtras {
         val notif = NotificationCompat.Builder(context, "coins")
             .setSmallIcon(R.drawable.ic_mido_cart)
             .setContentTitle("🪙 وصلتك عملات جديدة")
-            .setContentText("دخل لحسابك +$amount MC" + if (title.isNotBlank()) " — $title" else "")
+            .setContentText("دخل لحسابك +$amount MD COIN" + if (title.isNotBlank()) " — $title" else "")
             .setAutoCancel(true).setContentIntent(pending)
             .setPriority(NotificationCompat.PRIORITY_HIGH).build()
         try { nm.notify((System.currentTimeMillis() % 100000).toInt(), notif) } catch (_: Exception) {}
@@ -285,10 +285,10 @@ class MonthlyStatementActivity : Activity() {
                     val amount = doc.getLong("amount") ?: 0L
                     if (amount >= 0) income += amount else outcome += -amount
                     val sign = if (amount >= 0) "+" else ""
-                    lines.add("${fmt.format(date)}  $sign$amount MC  ${doc.getString("title") ?: doc.getString("type") ?: ""}")
+                    lines.add("${fmt.format(date)}  $sign$amount MD COIN  ${doc.getString("title") ?: doc.getString("type") ?: ""}")
                 }
                 val monthName = SimpleDateFormat("MMMM yyyy", Locale("ar")).format(cal.time)
-                shareText = "كشف MIDO CART — $monthName\nالداخل: +$income MC\nالخارج: -$outcome MC\nالصافي: ${income - outcome} MC\n\n" +
+                shareText = "كشف MIDO CART — $monthName\nالداخل: +$income MD COIN\nالخارج: -$outcome MD COIN\nالصافي: ${income - outcome} MD COIN\n\n" +
                     if (lines.isEmpty()) "ما كاش عمليات في هذا الشهر" else lines.joinToString("\n")
                 body.text = shareText
             }
@@ -319,13 +319,13 @@ object Trading {
         val win = if (up) endPrice > startPrice else endPrice < startPrice
         prefs.edit().clear().apply()
         if (!win) {
-            done("📉 خسرت الصفقة. السعر راح من %.2f إلى %.2f وخسرت %d MC".format(startPrice, endPrice, stake))
+            done("📉 خسرت الصفقة. السعر راح من %.2f إلى %.2f وخسرت %d MD COIN".format(startPrice, endPrice, stake))
             return
         }
         val payout = stake * 18 / 10
         credit(context, uid, payout, "trade_win", "ربح التداول 📈",
             "صفقة رابحة: السعر من %.2f إلى %.2f".format(startPrice, endPrice)) { ok ->
-            done(if (ok) "🎉 ربحت الصفقة! دخلك +$payout MC" else "ربحت بصح فشل الإيداع، تواصل مع المطور")
+            done(if (ok) "🎉 ربحت الصفقة! دخلك +$payout MD COIN" else "ربحت بصح فشل الإيداع، تواصل مع المطور")
         }
     }
     fun credit(context: Context, uid: String, delta: Long, type: String, title: String,
@@ -379,13 +379,13 @@ class TradingActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = screen(this, "📈 تداول MIDO")
-        root.addView(label(this, "سهم تجريبي يطلع ويهبط. اختر شحال تحط والوقت، وتوقع الاتجاه. الربح ×1.8 — بعملات MC برك، ماشي دراهم حقيقية."))
+        root.addView(label(this, "سهم تجريبي يطلع ويهبط. اختر شحال تحط والوقت، وتوقع الاتجاه. الربح ×1.8 — بعملات MD COIN برك، ماشي دراهم حقيقية."))
         priceLabel = label(this, "", 30f, "#FFFFFF"); root.addView(priceLabel)
         chart = ChartView(this).apply { layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 420) }
         root.addView(chart)
         val amount = EditText(this).apply {
-            hint = "شحال تحط؟ (MC)"; inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "شحال تحط؟ (MD COIN)"; inputType = InputType.TYPE_CLASS_NUMBER
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); gravity = Gravity.CENTER
         }
         root.addView(amount)
@@ -422,27 +422,27 @@ class TradingActivity : Activity() {
         val endAt = prefs.getLong("endAt", 0L)
         if (endAt > 0) {
             val left = (endAt - System.currentTimeMillis()) / 1000
-            if (left > 0) status.text = "⏳ صفقة جارية: ${prefs.getLong("stake", 0)} MC ${if (prefs.getBoolean("up", true)) "⬆️" else "⬇️"} — بقى $left ثانية"
+            if (left > 0) status.text = "⏳ صفقة جارية: ${prefs.getLong("stake", 0)} MD COIN ${if (prefs.getBoolean("up", true)) "⬆️" else "⬇️"} — بقى $left ثانية"
             else Trading.settle(this) { msg -> if (msg.isNotBlank()) status.text = msg }
         }
     }
     private fun placeTrade(stake: Long, up: Boolean) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid
         if (uid == null) { status.text = "لازم تسجل الدخول أولاً"; return }
-        if (stake <= 0) { status.text = "دخل مبلغ صحيح بـ MC"; return }
+        if (stake <= 0) { status.text = "دخل مبلغ صحيح بـ MD COIN"; return }
         val prefs = getSharedPreferences("mido_trade", MODE_PRIVATE)
         if (prefs.getLong("endAt", 0L) > System.currentTimeMillis()) {
             status.text = "عندك صفقة جارية، استنى حتى تكمل"; return
         }
         status.text = "جاري فتح الصفقة..."
         Trading.credit(this, uid, -stake, "trade_stake", "صفقة تداول 📈",
-            "حطيت $stake MC على ${if (up) "الطلوع" else "الهبوط"} لمدة $durationSec ثانية") { ok ->
+            "حطيت $stake MD COIN على ${if (up) "الطلوع" else "الهبوط"} لمدة $durationSec ثانية") { ok ->
             if (!ok) { status.text = "ما عندكش رصيد كافي ولا فشلت العملية"; return@credit }
             prefs.edit().putString("uid", uid).putLong("stake", stake)
                 .putBoolean("up", up)
                 .putFloat("startPrice", Trading.priceAt(System.currentTimeMillis() / 1000).toFloat())
                 .putLong("endAt", System.currentTimeMillis() + durationSec * 1000L).apply()
-            status.text = "✅ تفتحت الصفقة: $stake MC ${if (up) "⬆️ يطلع" else "⬇️ يهبط"}"
+            status.text = "✅ تفتحت الصفقة: $stake MD COIN ${if (up) "⬆️ يطلع" else "⬇️ يهبط"}"
         }
     }
 }
