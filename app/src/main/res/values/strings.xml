@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">MIDO CART</string>
     <string name="brand_mido">MIDO</string>
-    <string name="currency_mc">MC</string>
+    <string name="currency_mc">MD COIN</string>
     <string name="sign_in_google">الدخول بحساب Google</string>
     <string name="action_show_card">إظهار</string>
     <string name="action_hide_card">إخفاء</string>
@@ -15,7 +15,7 @@
     <string name="nav_leaderboard">الصدارة</string>
     <string name="nav_dev">المطور</string>
     <string name="label_secret_card_notice">رقم الكرت سري ومخصّص لصاحبه فقط</string>
-    <string name="cd_mido_coin">عملة MC</string>
+    <string name="cd_mido_coin">عملة MD COIN</string>
     <string name="cd_toggle_theme">تغيير المظهر</string>
     <string name="cd_sign_out">تسجيل الخروج</string>
     <string name="cd_copy_card">نسخ رقم الكرت</string>
@@ -23,3 +23,4 @@
     <string name="cd_pick_qr_image">اختيار صورة QR</string>
     <string name="cd_toggle_flash">تشغيل الفلاش</string>
 </resources>
+
