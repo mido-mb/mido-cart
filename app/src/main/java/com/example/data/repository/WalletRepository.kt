@@ -218,7 +218,7 @@ class WalletRepository(
             )
             batch.commit().await()
 
-            ensureCardIndex(uid, secretNumber, last4)             val created = walletRef.get().await().toObject(
+            ensureCardIndex(uid, secretNumber, last4); val created = walletRef.get().await().toObject(
                 Wallet::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             ) ?: error("تعذّر إنشاء المحفظة.")
