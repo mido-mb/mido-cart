@@ -84,7 +84,7 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    function isValidWallet(data) {
+    function gamePackPrice(pack) { return pack == 'pack100' ? 10 : pack == 'pack550' ? 50 : pack == 'pack1200' ? 100 : -1; }     function isValidWallet(data) {
       return data.keys().hasAll([
                'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'balance',
                'activeTheme', 'unlockedThemes', 'lastDailyClaimEpochDay',
@@ -94,7 +94,7 @@ service cloud.firestore {
                'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'balance',
                'activeTheme', 'unlockedThemes', 'lastDailyClaimEpochDay',
                'lastSpinEpochDay', 'lastTransferTxId', 'lastReceiveTxId',
-               'lastGiftCode', 'developerBadge', 'createdAt', 'updatedAt'
+               'lastGiftCode', 'lastGamePurchaseId', 'lastGamePurchaseHash', 'lastGamePurchasePack', 'developerBadge', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && isValidId(data.userId) &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
@@ -148,7 +148,7 @@ service cloud.firestore {
              data.ownerUid == userId &&
              data.counterpartyUid is string && data.counterpartyUid.size() <= 128 &&
              data.counterpartyName is string && data.counterpartyName.size() <= 60 &&
-             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'dev_adjust'] &&
+             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'dev_adjust', 'game_topup'] &&
              data.amount is int && data.amount >= -1000000000 && data.amount <= 1000000000 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
              data.referenceId is string && data.referenceId.size() <= 128 &&
@@ -227,9 +227,7 @@ service cloud.firestore {
                        incoming().lastSpinEpochDay == 0 &&
                        incoming().developerBadge == isDeveloper();
 
-      allow update: if isSignedIn() &&
-                       isValidId(userId) &&
-                       isValidWallet(incoming()) &&
+      allow update: if (isSignedIn() || ('lastGamePurchaseHash' in incoming())) && isValidId(userId) && isValidWallet(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().cardLast4 == existing().cardLast4 &&
                        incoming().createdAt == existing().createdAt && (
@@ -312,7 +310,7 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.senderUid == request.auth.uid &&
           getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.amount > 0 &&
           incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.amount &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastReceiveTxId', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastReceiveTxId', 'updatedAt']) ) || ( incoming().developerBadge == existing().developerBadge && ('lastGamePurchaseId' in incoming()) && ('lastGamePurchaseHash' in incoming()) && ('lastGamePurchasePack' in incoming()) && isValidId(incoming().lastGamePurchaseId) && incoming().lastGamePurchaseHash.size() == 64 && gamePackPrice(incoming().lastGamePurchasePack) > 0 && incoming().balance == existing().balance - gamePackPrice(incoming().lastGamePurchasePack) && incoming().balance >= 0 && exists(/databases/$(database)/documents/cardIndex/$(incoming().lastGamePurchaseHash)) && get(/databases/$(database)/documents/cardIndex/$(incoming().lastGamePurchaseHash)).data.userId == userId && !exists(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)) && existsAfter(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)) && getAfter(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)).data.type == 'game_topup' && getAfter(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)).data.amount == -gamePackPrice(incoming().lastGamePurchasePack) && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastGamePurchaseId', 'lastGamePurchaseHash', 'lastGamePurchasePack', 'updatedAt'])
         )
       );
 
@@ -333,9 +331,7 @@ service cloud.firestore {
       match /transactions/{txId} {
         allow get: if isSignedIn() && isValidId(userId) && isValidId(txId) && (request.auth.uid == userId || isDeveloper());
         allow list: if isSignedIn() && (request.auth.uid == userId || isDeveloper());
-        allow create: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidId(txId) &&
+        allow create: if (isSignedIn() || incoming().type == 'game_topup') && isValidId(userId) && isValidId(txId) &&
                          isValidTransaction(incoming(), userId) && (
           (
             request.auth.uid == userId &&
@@ -352,7 +348,7 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/transfers/$(txId)).data.amount == incoming().amount
           ) ||
           (
-            isDeveloper() && incoming().type == 'dev_adjust'
+            isDeveloper() && incoming().type == 'dev_adjust' ) || ( incoming().type == 'game_topup' && incoming().counterpartyUid == 'mido-stk' && incoming().amount == -gamePackPrice(incoming().referenceId) && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastGamePurchaseId == txId && getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastGamePurchasePack == incoming().referenceId && exists(/databases/$(database)/documents/cardIndex/$(getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastGamePurchaseHash)) && get(/databases/$(database)/documents/cardIndex/$(getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastGamePurchaseHash)).data.userId == userId
           )
         );
         allow update, delete: if false;
@@ -386,7 +382,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Developer gift codes (cannot be listed by regular users; single lookup by exact code).
+    // Card index for server-verified game top-ups: doc id is SHA-256('mido-stk-v1:'+cardNumber), never the number itself.     match /cardIndex/{hash} {       allow get: if hash.size() == 64;       allow list: if false;       allow create, update: if isSignedIn() && hash.size() == 64 && incoming().keys().hasOnly(['userId', 'cardLast4', 'updatedAt']) && incoming().userId == request.auth.uid && incoming().cardLast4.matches('^[0-9]{4}$') && incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;       allow delete: if isSignedIn() && existing().userId == request.auth.uid;     }      // Developer gift codes (cannot be listed by regular users; single lookup by exact code).
     match /giftCodes/{code} {
       allow get: if isSignedIn() && isValidCode(code);
       allow list: if isDeveloper();
