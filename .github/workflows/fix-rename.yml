@@ -1,0 +1,25 @@
+name: Fix rename coin
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore truncated files, rename MC to MD COIN, bump v1.3
+        run: |
+          git config user.name "mido-mb"
+          git config user.email "mido11mb@gmail.com"
+          git checkout 99a6c4f -- app/src/main/java/com/example/ui/screens/RewardsScreen.kt app/src/main/java/com/example/ui/viewmodel/WalletViewModel.kt
+          grep -rlE '\bMC\b' app/src/main metadata.json 2>/dev/null | xargs -r sed -i -E 's/\bMC\b/MD COIN/g'
+          sed -i -E 's/versionCode = 3/versionCode = 4/; s/versionName = "1.2"/versionName = "1.3"/' app/build.gradle.kts
+          sed -i -E 's/v1\.2\.0/v1.3.0/g; s/v1\.2/v1.3/g' .github/workflows/build.yml
+          sed -i -E "s/body: '.*'/body: 'MIDO CART v1.3 — العملة ولات MD COIN + أيقونة جديدة + بصمة لفتح المحفظة + إشعار كي توصلك عملات + كشف شهري + تداول بسيط + تحديث إجباري من داخل التطبيق.'/" .github/workflows/build.yml
+          rm .github/workflows/fix-rename.yml
+          git add -A
+          git commit -m "Rename coin to MD COIN, restore files, bump v1.3"
+          git push
