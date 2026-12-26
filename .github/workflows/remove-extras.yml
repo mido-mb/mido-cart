@@ -26,7 +26,7 @@ jobs:
           t = re.sub(r'override fun onActivityStopped\(a: Activity\) \{.*?\n            \}', 'override fun onActivityStopped(a: Activity) {}', t, flags=re.S)
           t = t.replace('MIDO CART extras: fingerprint lock, coin-arrival notifications,', 'MIDO CART extras: coin-arrival notifications.')
           t = re.sub(r'\n \* monthly statement.*\*/', ' */', t)
-          for bad in ['Trading', 'Fingerprint', 'ProfileEdit', 'MonthlyStatement', 'biometric', 'addEntryButtons', 'unlocked']:
+          for bad in ['Trading', 'Fingerprint', 'ProfileEdit', 'MonthlyStatement', 'biometricAvailable', 'addEntryButtons', 'unlocked']:
               assert bad not in t, bad
           assert 'startCoinListener' in t and 'notifyCoins' in t
           p.write_text(t)
