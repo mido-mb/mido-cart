@@ -36,13 +36,8 @@ jobs:
           m.write_text(''.join(l for l in m.read_text().splitlines(True) if not any(d in l for d in drop)))
           g = pathlib.Path('app/build.gradle.kts')
           g.write_text(g.read_text().replace('versionCode = 6', 'versionCode = 7').replace('versionName = "1.5"', 'versionName = "1.6"'))
-          b = pathlib.Path('.github/workflows/build.yml')
-          bt = b.read_text().replace('v1.5.0', 'v1.6.0').replace('v1.5', 'v1.6')
-          bt = re.sub(r"body: '.*'", "body: 'MIDO CART v1.6'", bt)
-          b.write_text(bt)
           print('patched ok')
           PY
-          rm .github/workflows/remove-extras.yml
           grep -rn -i -E 'trading|fingerprint|monthlystatement|profileedit' app/src/main/java app/src/main/AndroidManifest.xml && exit 1 || echo clean
       - name: Commit
         run: |
