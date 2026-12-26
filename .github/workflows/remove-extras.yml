@@ -1,0 +1,53 @@
+name: Remove profile trading statement fingerprint
+on:
+  push:
+    paths: ['.github/workflows/remove-extras.yml']
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove profile, trading, statement, fingerprint (keep notifications)
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          base = pathlib.Path('app/src/main/java/com/example/extras')
+          p = base / 'WalletExtras.kt'
+          t = p.read_text()
+          t = t[:t.index('\nprivate fun screen(')] + '\n'
+          t = re.sub(r'\n    fun biometricAvailable.*?    private fun startCoinListener', '\n    private fun startCoinListener', t, flags=re.S)
+          t = re.sub(r'        val signedIn.*?else unlocked = true\n', '', t, flags=re.S)
+          t = t.replace('        addEntryButtons(a)\n', '')
+          t = t.replace('                if (uid != null) Trading.settleIfExpired(app)\n', '')
+          t = t.replace('    @Volatile var unlocked = false\n    private var startedCount = 0\n', '')
+          t = t.replace('override fun onActivityStarted(a: Activity) { startedCount++ }', 'override fun onActivityStarted(a: Activity) {}')
+          t = re.sub(r'override fun onActivityStopped\(a: Activity\) \{.*?\n            \}', 'override fun onActivityStopped(a: Activity) {}', t, flags=re.S)
+          t = t.replace('MIDO CART extras: fingerprint lock, coin-arrival notifications,', 'MIDO CART extras: coin-arrival notifications.')
+          t = re.sub(r'\n \* monthly statement.*\*/', ' */', t)
+          for bad in ['Trading', 'Fingerprint', 'ProfileEdit', 'MonthlyStatement', 'biometric', 'addEntryButtons', 'unlocked']:
+              assert bad not in t, bad
+          assert 'startCoinListener' in t and 'notifyCoins' in t
+          p.write_text(t)
+          (base / 'ProfileEdit.kt').unlink()
+          m = pathlib.Path('app/src/main/AndroidManifest.xml')
+          drop = ['USE_BIOMETRIC', 'hardware.fingerprint', 'FingerprintLockActivity', 'MonthlyStatementActivity', 'TradingActivity', 'ProfileEditActivity']
+          m.write_text(''.join(l for l in m.read_text().splitlines(True) if not any(d in l for d in drop)))
+          g = pathlib.Path('app/build.gradle.kts')
+          g.write_text(g.read_text().replace('versionCode = 6', 'versionCode = 7').replace('versionName = "1.5"', 'versionName = "1.6"'))
+          b = pathlib.Path('.github/workflows/build.yml')
+          bt = b.read_text().replace('v1.5.0', 'v1.6.0').replace('v1.5', 'v1.6')
+          bt = re.sub(r"body: '.*'", "body: 'MIDO CART v1.6'", bt)
+          b.write_text(bt)
+          print('patched ok')
+          PY
+          rm .github/workflows/remove-extras.yml
+          grep -rn -i -E 'trading|fingerprint|monthlystatement|profileedit' app/src/main/java app/src/main/AndroidManifest.xml && exit 1 || echo clean
+      - name: Commit
+        run: |
+          git config user.name "mido-mb"
+          git config user.email "mido-mb@users.noreply.github.com"
+          git add -A
+          git commit -m "v1.6: remove profile, trading, statement and fingerprint"
+          git push
