@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,11 +85,13 @@ fun RewardsScreen(
     isBusy: Boolean,
     onClaimDailyReward: () -> Unit,
     onClaimSpinReward: (Long) -> Unit,
+    onOpenMiniGame: () -> Unit,
     onRedeemGiftCode: (String, onSuccess: () -> Unit) -> Unit
 ) {
     val today = CardCryptoUtils.currentUtcEpochDay()
     val dailyClaimedToday = (wallet?.lastDailyClaimEpochDay ?: 0L) >= today
     val spinDoneToday = (wallet?.lastSpinEpochDay ?: 0L) >= today
+    val miniGameClaimedToday = (wallet?.lastMiniGameEpochDay ?: 0L) >= today
 
     // Hard-to-earn weighted wheel slices clamped safely to developer's maxSpinReward
     val maxSpin = config.maxSpinReward.coerceIn(1L, 50L)
@@ -197,6 +200,89 @@ fun RewardsScreen(
                 }
 
                 if (dailyClaimedToday) {
+                    StampedBadge(
+                        label = "مُستلَم ✓",
+                        color = MidoSuccessGreen,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp)
+                    )
+                }
+            }
+        }
+
+        // 1.5. Mini-Game Card (Coin Catcher: 1 to 5 MD COIN daily!)
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MidoSkyBlue.copy(alpha = 0.16f),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SportsEsports,
+                                    contentDescription = "ميني قايم صيد العملات",
+                                    tint = MidoSkyBlue,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "ميني قايم: صيد العملات",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (miniGameClaimedToday) {
+                                    "استلمت مكافأة اليوم • متاح للتدريب الحر"
+                                } else {
+                                    "العب 15 ثانية واربح من 1 إلى 5 MD COIN!"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Button(
+                        onClick = onOpenMiniGame,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (miniGameClaimedToday) MidoDeepBlue.copy(alpha = 0.78f) else MidoSkyBlue
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("open_minigame_button")
+                    ) {
+                        MidoCoin3D(size = 22.dp, goldVariant = !miniGameClaimedToday, animateGleam = false)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (miniGameClaimedToday) "إلعب للتدريب الحر"
+                            else "ابدأ اللعبة (1 إلى 5 MD COIN)",
+                            fontFamily = CairoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                if (miniGameClaimedToday) {
                     StampedBadge(
                         label = "مُستلَم ✓",
                         color = MidoSuccessGreen,

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SouthWest
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -567,7 +568,7 @@ private fun QuickCircleAction(
 private fun TransactionRowCard(tx: WalletTransaction) {
     val isPositive = tx.amount >= 0L
     val accent = when (tx.type) {
-        "transfer_in", "daily_reward", "gift_code", "trade_win" -> MidoSuccessGreen
+        "transfer_in", "daily_reward", "mini_game", "gift_code", "trade_win" -> MidoSuccessGreen
         "spin_wheel" -> MidoGoldDeep
         "theme_unlock", "trade_refund" -> MidoSkyBlue
         "dev_adjust" -> MidoDeepBlue
@@ -578,6 +579,7 @@ private fun TransactionRowCard(tx: WalletTransaction) {
         "transfer_in" -> Icons.Rounded.SouthWest
         "transfer_out" -> Icons.AutoMirrored.Rounded.Send
         "daily_reward", "gift_code" -> Icons.Rounded.CardGiftcard
+        "mini_game" -> Icons.Rounded.SportsEsports
         "spin_wheel" -> Icons.Rounded.Casino
         "theme_unlock" -> Icons.Rounded.Palette
         "dev_adjust" -> Icons.Rounded.AdminPanelSettings

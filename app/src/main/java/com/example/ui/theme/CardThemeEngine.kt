@@ -129,10 +129,10 @@ object CardPaletteLibrary {
 
     fun rarityForPrice(price: Long): CardRarity = when {
         price <= 200L -> CardRarity.CLASSIC
-        price <= 5_000L -> CardRarity.RARE
-        price <= 50_000L -> CardRarity.EPIC
-        price <= 500_000L -> CardRarity.ULTRA
-        price <= 10_000_000L -> CardRarity.LEGENDARY
+        price <= 400L -> CardRarity.RARE
+        price <= 600L -> CardRarity.EPIC
+        price <= 800L -> CardRarity.ULTRA
+        price <= 950L -> CardRarity.LEGENDARY
         else -> CardRarity.MYTHIC
     }
 }

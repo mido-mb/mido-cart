@@ -544,10 +544,10 @@ test("Trading enforces atomic stake deduction, terminal settle lock, and exact p
   await assertFails(tooBig.commit());
 });
 
-test("Profile editing and expensive tiered card theme unlock rules", async () => {
+test("Profile editing and capped 1000 MD COIN tiered card theme unlock rules", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await ctx.firestore().collection("wallets").doc(ALICE_UID).set(
-      walletPayload(ALICE_UID, { balance: 25000000 })
+      walletPayload(ALICE_UID, { balance: 1500 })
     );
   });
 
@@ -572,22 +572,89 @@ test("Profile editing and expensive tiered card theme unlock rules", async () =>
     })
   );
 
-  // Trying to unlock a 25,000,000 theme for only 100 fails
+  // Trying to unlock a 1,000 theme for only 100 fails
   await assertFails(
     alice.collection("wallets").doc(ALICE_UID).update({
-      balance: 24999900,
-      activeTheme: "t_25000000_crown_imperial_01",
-      unlockedThemes: ["royal_blue", "t_25000000_crown_imperial_01"],
+      balance: 1400,
+      activeTheme: "t_1000_crown_gold",
+      unlockedThemes: ["royal_blue", "t_1000_crown_gold"],
       updatedAt: pastTime(300),
     })
   );
 
-  // Paying exact 25,000,000 succeeds
+  // Old >1,000 theme IDs are now rejected by rules
+  await assertFails(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      balance: 500,
+      activeTheme: "t_25000000_crown_gold",
+      unlockedThemes: ["royal_blue", "t_25000000_crown_gold"],
+      updatedAt: pastTime(250),
+    })
+  );
+
+  // Paying exact 1,000 succeeds
   await assertSucceeds(
     alice.collection("wallets").doc(ALICE_UID).update({
-      balance: 0,
-      activeTheme: "t_25000000_crown_imperial_01",
-      unlockedThemes: ["royal_blue", "t_25000000_crown_imperial_01"],
+      balance: 500,
+      activeTheme: "t_1000_crown_gold",
+      unlockedThemes: ["royal_blue", "t_1000_crown_gold"],
+      updatedAt: pastTime(200),
+    })
+  );
+});
+
+test("Mini-game enforces 1..5 MD COIN reward cap and once per UTC day", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("wallets").doc(ALICE_UID).set(
+      walletPayload(ALICE_UID, { balance: 10 })
+    );
+  });
+
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const today = Math.floor(Date.now() / 86400000);
+
+  // Claiming more than 5 MD COIN fails
+  await assertFails(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      balance: 16,
+      lastMiniGameEpochDay: today,
+      updatedAt: pastTime(500),
+    })
+  );
+
+  // Claiming 0 MD COIN fails
+  await assertFails(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      balance: 10,
+      lastMiniGameEpochDay: today,
+      updatedAt: pastTime(450),
+    })
+  );
+
+  // Claiming valid 5 MD COIN once today succeeds
+  const batch = alice.batch();
+  batch.update(alice.collection("wallets").doc(ALICE_UID), {
+    balance: 15,
+    lastMiniGameEpochDay: today,
+    updatedAt: pastTime(400),
+  });
+  batch.set(alice.collection("wallets").doc(ALICE_UID).collection("transactions").doc("game_test1"), {
+    ownerUid: ALICE_UID,
+    counterpartyUid: "",
+    counterpartyName: "صيد العملات",
+    type: "mini_game",
+    amount: 5,
+    title: "مكافأة الميني قايم (نقاط: 24)",
+    referenceId: `minigame_${today}`,
+    createdAt: pastTime(400),
+  });
+  await assertSucceeds(batch.commit());
+
+  // Claiming a second time on the same UTC day fails
+  await assertFails(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      balance: 18,
+      lastMiniGameEpochDay: today,
       updatedAt: pastTime(200),
     })
   );

@@ -31,6 +31,7 @@ data class Wallet(
     val unlockedThemes: List<String> = listOf("royal_blue"),
     val lastDailyClaimEpochDay: Long = 0L,
     val lastSpinEpochDay: Long = 0L,
+    val lastMiniGameEpochDay: Long = 0L,
     val lastTransferTxId: String = "",
     val lastReceiveTxId: String = "",
     val lastGiftCode: String = "",
@@ -131,24 +132,24 @@ object CardThemeCatalog {
         CardThemeOption("obsidian_gold", "أوبسيديان ذهبي", "أسود بركاني بخطوط ذهبية", 200L, "filigree", "CLASSIC")
     )
 
-    // 15 distinct patterns × 20 rich palettes = 300 new expensive themes (total = 320 themes!)
-    // Exact price tiers MUST match firestore.rules isNewPatternTheme() regex.
+    // 15 distinct patterns × 20 rich palettes = 300 new themes (total = 320 themes!)
+    // Exact price tiers (max 1,000 MD COIN) MUST match firestore.rules isNewPatternTheme() regex.
     private val patternTiers: List<Triple<String, Pair<String, String>, List<Long>>> = listOf(
-        Triple("orbs", "هالة" to "RARE", listOf(500L, 500L, 500L, 500L, 1_000L, 1_000L, 1_000L, 1_000L, 2_500L, 2_500L, 2_500L, 2_500L, 5_000L, 5_000L, 5_000L, 5_000L, 10_000L, 10_000L, 10_000L, 10_000L)),
-        Triple("stripe", "خطوط" to "RARE", listOf(500L, 1_000L, 1_000L, 2_500L, 2_500L, 2_500L, 5_000L, 5_000L, 5_000L, 10_000L, 10_000L, 10_000L, 25_000L, 25_000L, 25_000L, 25_000L, 50_000L, 50_000L, 50_000L, 50_000L)),
-        Triple("waves", "أمواج" to "RARE", listOf(1_000L, 1_000L, 2_500L, 2_500L, 5_000L, 5_000L, 5_000L, 10_000L, 10_000L, 10_000L, 25_000L, 25_000L, 25_000L, 50_000L, 50_000L, 50_000L, 100_000L, 100_000L, 100_000L, 100_000L)),
-        Triple("peaks", "قمم" to "EPIC", listOf(2_500L, 2_500L, 5_000L, 5_000L, 10_000L, 10_000L, 10_000L, 25_000L, 25_000L, 25_000L, 50_000L, 50_000L, 50_000L, 100_000L, 100_000L, 100_000L, 250_000L, 250_000L, 250_000L, 250_000L)),
-        Triple("ribbon", "أشرطة" to "EPIC", listOf(5_000L, 5_000L, 10_000L, 10_000L, 25_000L, 25_000L, 25_000L, 50_000L, 50_000L, 50_000L, 100_000L, 100_000L, 100_000L, 250_000L, 250_000L, 250_000L, 500_000L, 500_000L, 500_000L, 500_000L)),
-        Triple("grid", "شبكة" to "EPIC", listOf(10_000L, 10_000L, 25_000L, 25_000L, 50_000L, 50_000L, 50_000L, 100_000L, 100_000L, 100_000L, 250_000L, 250_000L, 250_000L, 500_000L, 500_000L, 500_000L, 1_000_000L, 1_000_000L, 1_000_000L, 1_000_000L)),
-        Triple("hex", "درع سداسي" to "ULTRA", listOf(25_000L, 25_000L, 50_000L, 50_000L, 100_000L, 100_000L, 100_000L, 250_000L, 250_000L, 250_000L, 500_000L, 500_000L, 500_000L, 1_000_000L, 1_000_000L, 1_000_000L, 2_500_000L, 2_500_000L, 2_500_000L, 2_500_000L)),
-        Triple("circuit", "شريحة" to "ULTRA", listOf(50_000L, 50_000L, 100_000L, 100_000L, 250_000L, 250_000L, 250_000L, 500_000L, 500_000L, 500_000L, 1_000_000L, 1_000_000L, 1_000_000L, 2_500_000L, 2_500_000L, 2_500_000L, 5_000_000L, 5_000_000L, 5_000_000L, 5_000_000L)),
-        Triple("rays", "أشعة" to "ULTRA", listOf(100_000L, 100_000L, 250_000L, 250_000L, 500_000L, 500_000L, 500_000L, 1_000_000L, 1_000_000L, 1_000_000L, 2_500_000L, 2_500_000L, 2_500_000L, 5_000_000L, 5_000_000L, 5_000_000L, 10_000_000L, 10_000_000L, 10_000_000L, 10_000_000L)),
-        Triple("marble", "رخام" to "LEGENDARY", listOf(250_000L, 250_000L, 500_000L, 500_000L, 1_000_000L, 1_000_000L, 1_000_000L, 2_500_000L, 2_500_000L, 2_500_000L, 5_000_000L, 5_000_000L, 5_000_000L, 10_000_000L, 10_000_000L, 10_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 25_000_000L)),
-        Triple("diamond", "ألماس" to "LEGENDARY", listOf(500_000L, 500_000L, 1_000_000L, 1_000_000L, 2_500_000L, 2_500_000L, 2_500_000L, 5_000_000L, 5_000_000L, 5_000_000L, 10_000_000L, 10_000_000L, 10_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 50_000_000L)),
-        Triple("cosmic", "مجرة" to "LEGENDARY", listOf(1_000_000L, 1_000_000L, 2_500_000L, 2_500_000L, 5_000_000L, 5_000_000L, 5_000_000L, 10_000_000L, 10_000_000L, 10_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L)),
-        Triple("filigree", "زخرفة ملكية" to "MYTHIC", listOf(2_500_000L, 2_500_000L, 5_000_000L, 5_000_000L, 10_000_000L, 10_000_000L, 10_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L)),
-        Triple("neon", "نيون" to "MYTHIC", listOf(5_000_000L, 5_000_000L, 10_000_000L, 10_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L)),
-        Triple("crown", "تاج إمبراطوري" to "MYTHIC", listOf(10_000_000L, 10_000_000L, 25_000_000L, 25_000_000L, 25_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 50_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L, 100_000_000L))
+        Triple("orbs", "هالة" to "RARE", listOf(200L, 200L, 200L, 200L, 250L, 250L, 250L, 250L, 300L, 300L, 300L, 300L, 350L, 350L, 350L, 350L, 400L, 400L, 400L, 400L)),
+        Triple("stripe", "خطوط" to "RARE", listOf(250L, 250L, 250L, 250L, 300L, 300L, 300L, 300L, 350L, 350L, 350L, 350L, 400L, 400L, 400L, 400L, 450L, 450L, 450L, 450L)),
+        Triple("waves", "أمواج" to "RARE", listOf(300L, 300L, 300L, 300L, 350L, 350L, 350L, 350L, 400L, 400L, 400L, 400L, 450L, 450L, 450L, 450L, 500L, 500L, 500L, 500L)),
+        Triple("peaks", "قمم" to "EPIC", listOf(350L, 350L, 350L, 350L, 400L, 400L, 400L, 400L, 450L, 450L, 450L, 450L, 500L, 500L, 500L, 500L, 550L, 550L, 550L, 550L)),
+        Triple("ribbon", "أشرطة" to "EPIC", listOf(400L, 400L, 400L, 400L, 450L, 450L, 450L, 450L, 500L, 500L, 500L, 500L, 550L, 550L, 550L, 550L, 600L, 600L, 600L, 600L)),
+        Triple("grid", "شبكة" to "EPIC", listOf(450L, 450L, 450L, 450L, 500L, 500L, 500L, 500L, 550L, 550L, 550L, 550L, 600L, 600L, 600L, 600L, 650L, 650L, 650L, 650L)),
+        Triple("hex", "درع سداسي" to "ULTRA", listOf(500L, 500L, 500L, 500L, 550L, 550L, 550L, 550L, 600L, 600L, 600L, 600L, 650L, 650L, 650L, 650L, 700L, 700L, 700L, 700L)),
+        Triple("circuit", "شريحة" to "ULTRA", listOf(550L, 550L, 550L, 550L, 600L, 600L, 600L, 600L, 650L, 650L, 650L, 650L, 700L, 700L, 700L, 700L, 750L, 750L, 750L, 750L)),
+        Triple("rays", "أشعة" to "ULTRA", listOf(600L, 600L, 600L, 600L, 650L, 650L, 650L, 650L, 700L, 700L, 700L, 700L, 750L, 750L, 750L, 750L, 800L, 800L, 800L, 800L)),
+        Triple("marble", "رخام" to "LEGENDARY", listOf(650L, 650L, 650L, 650L, 700L, 700L, 700L, 700L, 750L, 750L, 750L, 750L, 800L, 800L, 800L, 800L, 850L, 850L, 850L, 850L)),
+        Triple("diamond", "ألماس" to "LEGENDARY", listOf(700L, 700L, 700L, 700L, 750L, 750L, 750L, 750L, 800L, 800L, 800L, 800L, 850L, 850L, 850L, 850L, 900L, 900L, 900L, 900L)),
+        Triple("cosmic", "مجرة" to "LEGENDARY", listOf(750L, 750L, 750L, 750L, 800L, 800L, 800L, 800L, 850L, 850L, 850L, 850L, 900L, 900L, 900L, 900L, 950L, 950L, 950L, 950L)),
+        Triple("filigree", "زخرفة ملكية" to "MYTHIC", listOf(800L, 800L, 800L, 800L, 850L, 850L, 850L, 850L, 900L, 900L, 900L, 900L, 950L, 950L, 950L, 950L, 1_000L, 1_000L, 1_000L, 1_000L)),
+        Triple("neon", "نيون" to "MYTHIC", listOf(850L, 850L, 850L, 850L, 900L, 900L, 900L, 900L, 950L, 950L, 950L, 950L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L)),
+        Triple("crown", "تاج إمبراطوري" to "MYTHIC", listOf(900L, 900L, 900L, 900L, 950L, 950L, 950L, 950L, 950L, 950L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L, 1_000L))
     )
 
     private val paletteMeta: List<Pair<String, String>> = listOf(
@@ -180,10 +181,10 @@ object CardThemeCatalog {
             paletteMeta.forEachIndexed { idx, (slug, palNameAr) ->
                 val price = prices[idx]
                 val rarity = when {
-                    price <= 5_000L -> "RARE"
-                    price <= 50_000L -> "EPIC"
-                    price <= 500_000L -> "ULTRA"
-                    price <= 10_000_000L -> "LEGENDARY"
+                    price <= 400L -> "RARE"
+                    price <= 600L -> "EPIC"
+                    price <= 800L -> "ULTRA"
+                    price <= 950L -> "LEGENDARY"
                     else -> "MYTHIC"
                 }
                 val id = "t_${price}_${patternCode}_${slug}"

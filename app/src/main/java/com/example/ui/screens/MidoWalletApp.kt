@@ -73,6 +73,7 @@ private enum class MidoDestination(
     RECEIVE_QR("استلام QR"),
     THEMES("الثيمات"),
     SETTINGS("الإعدادات"),
+    MINI_GAME("صيد العملات"),
     DEVELOPER("المطور")
 }
 
@@ -334,8 +335,20 @@ private fun AuthenticatedWalletShell(
                                         isBusy = isBusy,
                                         onClaimDailyReward = { viewModel.claimDailyReward() },
                                         onClaimSpinReward = { prize -> viewModel.claimSpinWheel(prize) },
+                                        onOpenMiniGame = { currentDestination = MidoDestination.MINI_GAME },
                                         onRedeemGiftCode = { code, onOk ->
                                             viewModel.redeemGiftCode(code) { onOk() }
+                                        }
+                                    )
+
+                                    MidoDestination.MINI_GAME -> MiniGameScreen(
+                                        wallet = currentWallet,
+                                        isBusy = isBusy,
+                                        onBack = { currentDestination = MidoDestination.REWARDS },
+                                        onClaimReward = { reward, score, onOk ->
+                                            viewModel.claimMiniGameReward(reward, score) {
+                                                onOk(it)
+                                            }
                                         }
                                     )
 

@@ -60,7 +60,7 @@ service cloud.firestore {
     }
 
     function isNewPatternTheme(themeId) {
-      return themeId.matches('^t_(500|1000|2500|5000|10000|25000|50000|100000|250000|500000|1000000|2500000|5000000|10000000|25000000|50000000|100000000)_[a-z0-9_]{2,28}$');
+      return themeId.matches('^t_(200|250|300|350|400|450|500|550|600|650|700|750|800|850|900|950|1000)_[a-z0-9_]{2,28}$');
     }
 
     function isValidThemeId(themeId) {
@@ -115,7 +115,7 @@ service cloud.firestore {
              data.keys().hasOnly([
                'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'avatarImageBase64', 'balance',
                'activeTheme', 'unlockedThemes', 'lastDailyClaimEpochDay',
-               'lastSpinEpochDay', 'lastTransferTxId', 'lastReceiveTxId',
+               'lastSpinEpochDay', 'lastMiniGameEpochDay', 'lastTransferTxId', 'lastReceiveTxId',
                'lastGiftCode', 'lastTradeId', 'lastSettledTradeId', 'lastGamePurchaseId', 'lastGamePurchaseHash', 'lastGamePurchasePack', 'developerBadge', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && isValidId(data.userId) &&
@@ -130,6 +130,7 @@ service cloud.firestore {
              data.activeTheme in data.unlockedThemes &&
              data.lastDailyClaimEpochDay is int && data.lastDailyClaimEpochDay >= 0 &&
              data.lastSpinEpochDay is int && data.lastSpinEpochDay >= 0 &&
+             (!('lastMiniGameEpochDay' in data) || (data.lastMiniGameEpochDay is int && data.lastMiniGameEpochDay >= 0)) &&
              (!('lastTransferTxId' in data) || (data.lastTransferTxId is string && data.lastTransferTxId.size() <= 128)) &&
              (!('lastReceiveTxId' in data) || (data.lastReceiveTxId is string && data.lastReceiveTxId.size() <= 128)) &&
              (!('lastGiftCode' in data) || (data.lastGiftCode is string && data.lastGiftCode.size() <= 40)) &&
@@ -173,7 +174,7 @@ service cloud.firestore {
              data.ownerUid == userId &&
              data.counterpartyUid is string && data.counterpartyUid.size() <= 128 &&
              data.counterpartyName is string && data.counterpartyName.size() <= 60 &&
-             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'dev_adjust', 'game_topup', 'trade_stake', 'trade_win', 'trade_refund'] &&
+             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'mini_game', 'gift_code', 'theme_unlock', 'dev_adjust', 'game_topup', 'trade_stake', 'trade_win', 'trade_refund'] &&
              data.amount is int && data.amount >= -1000000000 && data.amount <= 1000000000 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
              data.referenceId is string && data.referenceId.size() <= 128 &&
@@ -380,6 +381,17 @@ service cloud.firestore {
           get(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)).data.status == 'open' &&
           getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)).data.status in ['won', 'tie'] &&
           incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)).data.payout
+        ) ||
+        // Action 12: Owner claims daily mini-game reward once per UTC day (strictly 1..5 MD COIN)
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastMiniGameEpochDay', 'updatedAt']) &&
+          ('lastMiniGameEpochDay' in incoming()) &&
+          isSignedIn() && request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          incoming().lastMiniGameEpochDay == currentEpochDay() &&
+          incoming().lastMiniGameEpochDay > existing().get('lastMiniGameEpochDay', 0) &&
+          incoming().balance >= existing().balance + 1 &&
+          (incoming().balance - existing().balance) <= 5
         )
       );
 
@@ -404,7 +416,7 @@ service cloud.firestore {
                          isValidTransaction(incoming(), userId) && (
           (
             request.auth.uid == userId &&
-            incoming().type in ['transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'trade_stake']
+            incoming().type in ['transfer_out', 'daily_reward', 'spin_wheel', 'mini_game', 'gift_code', 'theme_unlock', 'trade_stake']
           ) ||
           (
             request.auth.uid == userId &&

@@ -263,6 +263,25 @@ class WalletViewModel(
         }
     }
 
+    fun claimMiniGameReward(rewardAmount: Long, score: Int, onClaimed: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.claimMiniGameReward(rewardAmount, score)
+            _isBusy.value = false
+            result.onSuccess { awarded ->
+                _celebration.value = CelebrationEvent(
+                    titleAr = "برافو!",
+                    subtitleAr = "فزت بمكافأة الميني قايم (نقاطك: $score)",
+                    amountText = "+$awarded MD COIN",
+                    isGold = awarded >= 4L
+                )
+                onClaimed(awarded)
+            }.onFailure { error ->
+                _messages.tryEmit(friendlyArabicError(error))
+            }
+        }
+    }
+
     fun redeemGiftCode(code: String, onSuccess: (Long) -> Unit = {}) {
         viewModelScope.launch {
             _isBusy.value = true

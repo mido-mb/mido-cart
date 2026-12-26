@@ -60,5 +60,9 @@ jobs:
         with:
           tag_name: v1.8.0
           name: 'MIDO CART v1.8'
-          body: 'MIDO CART v1.8 - monthly chart, 3D coin and home polish'
+          body: |
+            - إضافة ميني قايم صيد العملات (ربح من 1 إلى 5 MD COIN يومياً)
+            - تعديل أسعار الثيمات ليكون أغلى ثيم بـ 1,000 MD COIN فقط
+            - تحسين شاشة التحديث وتصميم عملة MD COIN ثلاثية الأبعاد
+            - ترقية حركة سهم التداول إلى 60 FPS
           files: MIDO-CART-v1.8.apk

@@ -31,6 +31,7 @@
         "unlockedThemes": { "type": "array", "description": "Bounded list (1..400) of unlocked card theme IDs." },
         "lastDailyClaimEpochDay": { "type": "integer", "description": "UTC epoch day of last daily reward claim." },
         "lastSpinEpochDay": { "type": "integer", "description": "UTC epoch day of last lucky wheel spin." },
+        "lastMiniGameEpochDay": { "type": "integer", "description": "Optional UTC epoch day of last mini-game reward claim (1..5 MD COIN)." },
         "lastTransferTxId": { "type": "string", "description": "ID of last outgoing transfer receipt." },
         "lastReceiveTxId": { "type": "string", "description": "ID of last incoming transfer receipt." },
         "lastGiftCode": { "type": "string", "description": "Last redeemed gift code." },
@@ -65,7 +66,7 @@
         "counterpartyName": { "type": "string" },
         "type": {
           "type": "string",
-          "enum": ["transfer_in", "transfer_out", "daily_reward", "spin_wheel", "gift_code", "theme_unlock", "dev_adjust", "game_topup", "trade_stake", "trade_win", "trade_refund"]
+          "enum": ["transfer_in", "transfer_out", "daily_reward", "spin_wheel", "mini_game", "gift_code", "theme_unlock", "dev_adjust", "game_topup", "trade_stake", "trade_win", "trade_refund"]
         },
         "amount": { "type": "integer" },
         "title": { "type": "string" },

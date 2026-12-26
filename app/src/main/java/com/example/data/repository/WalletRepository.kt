@@ -515,6 +515,58 @@ class WalletRepository(
         }
     }
 
+    suspend fun claimMiniGameReward(rewardAmount: Long, score: Int): Result<Long> {
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val txId = newSafeId("game")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = walletRef.path
+
+            val today = CardCryptoUtils.currentUtcEpochDay()
+            val safeReward = rewardAmount.coerceIn(1L, 5L)
+
+            val awarded = db.runTransaction { tx ->
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+                if (wallet.lastMiniGameEpochDay >= today) {
+                    error("استلمت مكافأة الميني قايم اليوم بالفعل، عد غداً!")
+                }
+
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to wallet.balance + safeReward,
+                        "lastMiniGameEpochDay" to today,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "counterpartyUid" to "",
+                        "counterpartyName" to "صيد العملات",
+                        "type" to "mini_game",
+                        "amount" to safeReward,
+                        "title" to "مكافأة الميني قايم (نقاط: $score)",
+                        "referenceId" to "minigame_$today",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                safeReward
+            }.await()
+
+            Result.success(awarded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun redeemGiftCode(rawCode: String): Result<Long> {
         val code = CardCryptoUtils.normalizeGiftCode(rawCode)
         if (code.length !in 4..32) {
