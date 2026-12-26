@@ -48,17 +48,17 @@ jobs:
       - name: Prepare APK
         run: |
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
-          cp "$APK" MIDO-CART-v1.6.apk
-          ls -lh MIDO-CART-v1.6.apk
+          cp "$APK" MIDO-CART-v1.7.apk
+          ls -lh MIDO-CART-v1.7.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MIDO-CART-APK
-          path: MIDO-CART-v1.6.apk
+          path: MIDO-CART-v1.7.apk
       - name: Publish release
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.0
-          name: 'MIDO CART v1.6'
-          body: 'MIDO CART v1.6'
-          files: MIDO-CART-v1.6.apk
+          tag_name: v1.7.0
+          name: 'MIDO CART v1.7'
+          body: 'MIDO CART v1.7'
+          files: MIDO-CART-v1.7.apk
