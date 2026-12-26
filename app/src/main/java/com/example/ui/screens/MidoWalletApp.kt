@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,17 +66,20 @@ private enum class MidoDestination(
     val icon: ImageVector? = null
 ) {
     HOME("الرئيسية", Icons.Rounded.AccountBalanceWallet),
-    SEND_QR("تحويل QR", Icons.Rounded.QrCodeScanner),
+    SEND_QR("تحويل", Icons.Rounded.QrCodeScanner),
+    TRADING("التداول", Icons.Rounded.ShowChart),
     REWARDS("المكافآت", Icons.Rounded.CardGiftcard),
     LEADERBOARD("الصدارة", Icons.Rounded.EmojiEvents),
     RECEIVE_QR("استلام QR"),
     THEMES("الثيمات"),
+    SETTINGS("الإعدادات"),
     DEVELOPER("المطور")
 }
 
 private val primaryTabs = listOf(
     MidoDestination.HOME,
     MidoDestination.SEND_QR,
+    MidoDestination.TRADING,
     MidoDestination.REWARDS,
     MidoDestination.LEADERBOARD
 )
@@ -158,6 +162,7 @@ private fun AuthenticatedWalletShell(
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
     val rewardsConfig by viewModel.rewardsConfigState.collectAsStateWithLifecycle()
     val leaderboardState by viewModel.leaderboardState.collectAsStateWithLifecycle()
+    val tradesState by viewModel.tradesState.collectAsStateWithLifecycle()
     val giftCodesState by viewModel.developerGiftCodesState.collectAsStateWithLifecycle()
     val privateCard by viewModel.privateCard.collectAsStateWithLifecycle()
     val cardRevealed by viewModel.cardDetailsRevealed.collectAsStateWithLifecycle()
@@ -275,6 +280,7 @@ private fun AuthenticatedWalletShell(
                                         onOpenRewards = { currentDestination = MidoDestination.REWARDS },
                                         onOpenThemes = { currentDestination = MidoDestination.THEMES },
                                         onOpenLeaderboard = { currentDestination = MidoDestination.LEADERBOARD },
+                                        onOpenSettings = { currentDestination = MidoDestination.SETTINGS },
                                         onOpenDeveloperPanel = {
                                             if (isDevVerified) currentDestination = MidoDestination.DEVELOPER
                                         }
@@ -304,6 +310,24 @@ private fun AuthenticatedWalletShell(
                                         }
                                     )
 
+                                    MidoDestination.TRADING -> TradingScreen(
+                                        wallet = currentWallet,
+                                        tradesState = tradesState,
+                                        isBusy = isBusy,
+                                        onOpenTrade = { direction, stake, entryPrice, durationSec, onOpened ->
+                                            viewModel.openTrade(
+                                                direction = direction,
+                                                stake = stake,
+                                                entryPrice = entryPrice,
+                                                durationSec = durationSec,
+                                                onOpened = onOpened
+                                            )
+                                        },
+                                        onSettleTrade = { tradeId, exitPrice, onSettled ->
+                                            viewModel.settleTrade(tradeId, exitPrice, onSettled)
+                                        }
+                                    )
+
                                     MidoDestination.REWARDS -> RewardsScreen(
                                         wallet = currentWallet,
                                         config = rewardsConfig,
@@ -326,6 +350,26 @@ private fun AuthenticatedWalletShell(
                                         onBack = { currentDestination = MidoDestination.HOME },
                                         onUnlockTheme = viewModel::unlockTheme,
                                         onEquipTheme = viewModel::equipTheme
+                                    )
+
+                                    MidoDestination.SETTINGS -> SettingsScreen(
+                                        wallet = currentWallet,
+                                        userEmail = user.email ?: "",
+                                        isDarkMode = isDarkMode,
+                                        isBusy = isBusy,
+                                        onBack = { currentDestination = MidoDestination.HOME },
+                                        onToggleTheme = onToggleTheme,
+                                        onOpenThemes = { currentDestination = MidoDestination.THEMES },
+                                        onSaveProfile = { name, colorHex, avatarBase64 ->
+                                            viewModel.updateProfile(name, colorHex, avatarBase64)
+                                        },
+                                        onSignOut = {
+                                            viewModel.hideCardDetails()
+                                            signOutGoogle(credentialManager, scope)
+                                        },
+                                        onPhotoError = { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
                                     )
 
                                     MidoDestination.DEVELOPER -> {

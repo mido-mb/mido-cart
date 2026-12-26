@@ -59,12 +59,19 @@ service cloud.firestore {
         : 5;
     }
 
+    function isNewPatternTheme(themeId) {
+      return themeId.matches('^t_(500|1000|2500|5000|10000|25000|50000|100000|250000|500000|1000000|2500000|5000000|10000000|25000000|50000000|100000000)_[a-z0-9_]{2,28}$');
+    }
+
     function isValidThemeId(themeId) {
-      return themeId in ['royal_blue', 'glacier_sky', 'emerald_forest', 'sunset_coral', 'midnight_sapphire', 'violet_nebula', 'rose_quartz', 'crimson_ruby', 'amber_desert', 'turquoise_lagoon', 'ocean_aurora', 'mint_fresh', 'carbon_black', 'silver_platinum', 'algeria_green', 'neon_cyber', 'galaxy_purple', 'mido_gold', 'diamond_ice', 'obsidian_gold'];
+      return isNewPatternTheme(themeId) ||
+             themeId in ['royal_blue', 'glacier_sky', 'emerald_forest', 'sunset_coral', 'midnight_sapphire', 'violet_nebula', 'rose_quartz', 'crimson_ruby', 'amber_desert', 'turquoise_lagoon', 'ocean_aurora', 'mint_fresh', 'carbon_black', 'silver_platinum', 'algeria_green', 'neon_cyber', 'galaxy_purple', 'mido_gold', 'diamond_ice', 'obsidian_gold'];
     }
 
     function themePrice(themeId) {
-      return themeId == 'royal_blue' ? 0
+      return isNewPatternTheme(themeId)
+        ? int(themeId.split('_')[1])
+        : themeId == 'royal_blue' ? 0
         : themeId == 'glacier_sky' ? 15
         : themeId == 'emerald_forest' ? 20
         : themeId == 'sunset_coral' ? 25
@@ -106,18 +113,19 @@ service cloud.firestore {
                'lastSpinEpochDay', 'developerBadge', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'balance',
+               'userId', 'displayName', 'cardLast4', 'avatarColorHex', 'avatarImageBase64', 'balance',
                'activeTheme', 'unlockedThemes', 'lastDailyClaimEpochDay',
                'lastSpinEpochDay', 'lastTransferTxId', 'lastReceiveTxId',
-               'lastGiftCode', 'lastGamePurchaseId', 'lastGamePurchaseHash', 'lastGamePurchasePack', 'developerBadge', 'createdAt', 'updatedAt'
+               'lastGiftCode', 'lastTradeId', 'lastSettledTradeId', 'lastGamePurchaseId', 'lastGamePurchaseHash', 'lastGamePurchasePack', 'developerBadge', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && isValidId(data.userId) &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
              data.cardLast4 is string && data.cardLast4.matches('^[0-9]{4}$') &&
              data.avatarColorHex is string && data.avatarColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
+             (!('avatarImageBase64' in data) || (data.avatarImageBase64 is string && data.avatarImageBase64.size() <= 32000)) &&
              data.balance is int && data.balance >= 0 && data.balance <= 1000000000 &&
              data.activeTheme is string && isValidThemeId(data.activeTheme) &&
-             data.unlockedThemes is list && data.unlockedThemes.size() >= 1 && data.unlockedThemes.size() <= 20 &&
+             data.unlockedThemes is list && data.unlockedThemes.size() >= 1 && data.unlockedThemes.size() <= 400 &&
              (data.unlockedThemes[0] is string) &&
              data.activeTheme in data.unlockedThemes &&
              data.lastDailyClaimEpochDay is int && data.lastDailyClaimEpochDay >= 0 &&
@@ -125,6 +133,8 @@ service cloud.firestore {
              (!('lastTransferTxId' in data) || (data.lastTransferTxId is string && data.lastTransferTxId.size() <= 128)) &&
              (!('lastReceiveTxId' in data) || (data.lastReceiveTxId is string && data.lastReceiveTxId.size() <= 128)) &&
              (!('lastGiftCode' in data) || (data.lastGiftCode is string && data.lastGiftCode.size() <= 40)) &&
+             (!('lastTradeId' in data) || (data.lastTradeId is string && data.lastTradeId.size() <= 128)) &&
+             (!('lastSettledTradeId' in data) || (data.lastSettledTradeId is string && data.lastSettledTradeId.size() <= 128)) &&
              data.developerBadge is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -163,10 +173,29 @@ service cloud.firestore {
              data.ownerUid == userId &&
              data.counterpartyUid is string && data.counterpartyUid.size() <= 128 &&
              data.counterpartyName is string && data.counterpartyName.size() <= 60 &&
-             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'dev_adjust', 'game_topup'] &&
+             data.type in ['transfer_in', 'transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'dev_adjust', 'game_topup', 'trade_stake', 'trade_win', 'trade_refund'] &&
              data.amount is int && data.amount >= -1000000000 && data.amount <= 1000000000 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
              data.referenceId is string && data.referenceId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTradeCreate(data, userId) {
+      return data.keys().hasAll([
+               'ownerUid', 'direction', 'stake', 'entryPrice',
+               'durationSec', 'status', 'payout', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerUid', 'direction', 'stake', 'entryPrice',
+               'durationSec', 'status', 'payout', 'createdAt'
+             ]) &&
+             data.ownerUid == userId &&
+             data.direction in ['buy', 'sell'] &&
+             data.stake is int && data.stake >= 1 && data.stake <= 100000 &&
+             data.entryPrice is number && data.entryPrice > 0 && data.entryPrice < 1000000 &&
+             data.durationSec in [10, 20, 30, 60] &&
+             data.status == 'open' &&
+             data.payout == 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -251,13 +280,13 @@ service cloud.firestore {
           isDeveloper() &&
           incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'developerBadge', 'updatedAt'])
         ) ||
-        // Action 2: Owner updates display name, avatar color, or equips an unlocked theme
+        // Action 2: Owner updates display name, avatar color/image, or equips an unlocked theme
         (
-          request.auth.uid == userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColorHex', 'avatarImageBase64', 'activeTheme', 'updatedAt']) &&
+          isSignedIn() && request.auth.uid == userId &&
           incoming().balance == existing().balance &&
           incoming().developerBadge == existing().developerBadge &&
-          incoming().activeTheme in existing().unlockedThemes &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColorHex', 'activeTheme', 'updatedAt'])
+          incoming().activeTheme in existing().unlockedThemes
         ) ||
         // Action 3: Owner unlocks a new card theme by paying exact MC cost
         (
@@ -326,6 +355,31 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.amount > 0 &&
           incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/transfers/$(incoming().lastReceiveTxId)).data.amount &&
           incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastReceiveTxId', 'updatedAt']) ) || ( incoming().developerBadge == existing().developerBadge && ('lastGamePurchaseId' in incoming()) && ('lastGamePurchaseHash' in incoming()) && ('lastGamePurchasePack' in incoming()) && isValidId(incoming().lastGamePurchaseId) && incoming().lastGamePurchaseHash.size() == 64 && gamePackPrice(incoming().lastGamePurchasePack) > 0 && incoming().balance == existing().balance - gamePackPrice(incoming().lastGamePurchasePack) && incoming().balance >= 0 && exists(/databases/$(database)/documents/cardIndex/$(incoming().lastGamePurchaseHash)) && get(/databases/$(database)/documents/cardIndex/$(incoming().lastGamePurchaseHash)).data.userId == userId && !exists(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)) && existsAfter(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)) && getAfter(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)).data.type == 'game_topup' && getAfter(/databases/$(database)/documents/wallets/$(userId)/transactions/$(incoming().lastGamePurchaseId)).data.amount == -gamePackPrice(incoming().lastGamePurchasePack) && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastGamePurchaseId', 'lastGamePurchaseHash', 'lastGamePurchasePack', 'updatedAt'])
+        ) ||
+        // Action 10: Owner opens a virtual trade position (deducts exact stake atomically)
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastTradeId', 'updatedAt']) &&
+          isSignedIn() && request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          ('lastTradeId' in incoming()) &&
+          isValidId(incoming().lastTradeId) &&
+          !exists(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastTradeId)) &&
+          existsAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastTradeId)) &&
+          getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastTradeId)).data.status == 'open' &&
+          incoming().balance == existing().balance - getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastTradeId)).data.stake &&
+          incoming().balance >= 0
+        ) ||
+        // Action 11: Owner settles a winning or tied trade position (terminal lock + capped payout)
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastSettledTradeId', 'updatedAt']) &&
+          isSignedIn() && request.auth.uid == userId &&
+          incoming().developerBadge == existing().developerBadge &&
+          ('lastSettledTradeId' in incoming()) &&
+          isValidId(incoming().lastSettledTradeId) &&
+          exists(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)) &&
+          get(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)).data.status == 'open' &&
+          getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)).data.status in ['won', 'tie'] &&
+          incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().lastSettledTradeId)).data.payout
         )
       );
 
@@ -350,7 +404,16 @@ service cloud.firestore {
                          isValidTransaction(incoming(), userId) && (
           (
             request.auth.uid == userId &&
-            incoming().type in ['transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock']
+            incoming().type in ['transfer_out', 'daily_reward', 'spin_wheel', 'gift_code', 'theme_unlock', 'trade_stake']
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().type in ['trade_win', 'trade_refund'] &&
+            isValidId(incoming().referenceId) &&
+            exists(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().referenceId)) &&
+            get(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().referenceId)).data.status == 'open' &&
+            getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().referenceId)).data.status in ['won', 'tie'] &&
+            incoming().amount == getAfter(/databases/$(database)/documents/wallets/$(userId)/trades/$(incoming().referenceId)).data.payout
           ) ||
           (
             request.auth.uid != userId &&
@@ -367,6 +430,60 @@ service cloud.firestore {
           )
         );
         allow update, delete: if false;
+      }
+
+      // Virtual MD COIN trading positions with atomic stake deduction & terminal settle lock.
+      match /trades/{tradeId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(tradeId) && (request.auth.uid == userId || isDeveloper());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isDeveloper());
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(tradeId) &&
+                         isValidTradeCreate(incoming(), userId) &&
+                         getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastTradeId == tradeId &&
+                         getAfter(/databases/$(database)/documents/wallets/$(userId)).data.balance ==
+                           get(/databases/$(database)/documents/wallets/$(userId)).data.balance - incoming().stake &&
+                         getAfter(/databases/$(database)/documents/wallets/$(userId)).data.balance >= 0;
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(tradeId) &&
+                         existing().status == 'open' &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().direction == existing().direction &&
+                         incoming().stake == existing().stake &&
+                         incoming().entryPrice == existing().entryPrice &&
+                         incoming().durationSec == existing().durationSec &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keys().hasAll([
+                           'ownerUid', 'direction', 'stake', 'entryPrice', 'exitPrice',
+                           'durationSec', 'status', 'payout', 'createdAt', 'settledAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'direction', 'stake', 'entryPrice', 'exitPrice',
+                           'durationSec', 'status', 'payout', 'createdAt', 'settledAt'
+                         ]) &&
+                         incoming().exitPrice is number && incoming().exitPrice > 0 && incoming().exitPrice < 1000000 &&
+                         incoming().settledAt is timestamp && incoming().settledAt <= request.time && (
+          (
+            incoming().status == 'lost' &&
+            incoming().payout == 0
+          ) ||
+          (
+            incoming().status == 'tie' &&
+            incoming().payout == existing().stake &&
+            getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastSettledTradeId == tradeId &&
+            getAfter(/databases/$(database)/documents/wallets/$(userId)).data.balance ==
+              get(/databases/$(database)/documents/wallets/$(userId)).data.balance + existing().stake
+          ) ||
+          (
+            incoming().status == 'won' &&
+            incoming().payout == existing().stake * 2 &&
+            getAfter(/databases/$(database)/documents/wallets/$(userId)).data.lastSettledTradeId == tradeId &&
+            getAfter(/databases/$(database)/documents/wallets/$(userId)).data.balance ==
+              get(/databases/$(database)/documents/wallets/$(userId)).data.balance + existing().stake * 2
+          )
+        );
+        allow delete: if false;
       }
     }
 

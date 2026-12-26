@@ -91,6 +91,7 @@ import com.example.data.model.CelebrationEvent
 import com.example.data.model.PrivateCard
 import com.example.data.util.CardCryptoUtils
 import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.CardPaletteLibrary
 import com.example.ui.theme.MidoCyanGlow
 import com.example.ui.theme.MidoDeepBlue
 import com.example.ui.theme.MidoGold
@@ -103,6 +104,7 @@ import com.example.ui.theme.MidoSkyLight
 import com.example.ui.theme.MidoStampRed
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.cardVisualsForTheme
+import com.example.ui.theme.drawCardPatternOverlay
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -215,16 +217,49 @@ fun MidoCoin3D(
             }
         }
 
-        // Crisp monogram stays LTR and razor sharp
+        // Crisp monogram stays LTR and razor sharp inside the inner ring
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(
-                text = "MD COIN",
-                color = innerText,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.31f).sp,
-                letterSpacing = (-0.5).sp
-            )
+            if (size <= 32.dp) {
+                Text(
+                    text = "MD",
+                    color = innerText,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (size.value * 0.34f).sp,
+                    lineHeight = (size.value * 0.36f).sp,
+                    letterSpacing = (-0.4).sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            } else {
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                ) {
+                    Text(
+                        text = "MD",
+                        color = innerText,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (size.value * 0.25f).sp,
+                        lineHeight = (size.value * 0.25f).sp,
+                        letterSpacing = (-0.3).sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "COIN",
+                        color = innerText.copy(alpha = 0.88f),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (size.value * 0.125f).sp,
+                        lineHeight = (size.value * 0.135f).sp,
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
     }
 }
@@ -418,11 +453,13 @@ fun MidoWalletCard(
     revealed: Boolean,
     privateCard: PrivateCard?,
     showRevealButton: Boolean = true,
+    isStorePreview: Boolean = false,
     onToggleReveal: (() -> Unit)? = null,
     onCopied: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visuals = cardVisualsForTheme(themeId)
+    val pattern = remember(themeId) { CardPaletteLibrary.patternForThemeId(themeId) }
     val themeInfo = CardThemeCatalog.byId(themeId)
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
@@ -430,16 +467,21 @@ fun MidoWalletCard(
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "card_shimmer")
-    val shimmerProgress by infiniteTransition.animateFloat(
-        initialValue = -0.7f,
-        targetValue = 1.7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_x"
-    )
+    val shimmerProgress = if (!isStorePreview) {
+        val infiniteTransition = rememberInfiniteTransition(label = "card_shimmer")
+        val value by infiniteTransition.animateFloat(
+            initialValue = -0.7f,
+            targetValue = 1.7f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmer_x"
+        )
+        value
+    } else {
+        0.35f
+    }
 
     val formattedNumber = if (revealed && privateCard != null) {
         CardCryptoUtils.formatCardNumber(privateCard.secretCardNumber, true)
@@ -453,24 +495,29 @@ fun MidoWalletCard(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1.586f)
-            .graphicsLayer {
-                rotationX = tiltX
-                rotationY = tiltY
-                cameraDistance = 14f * density
-            }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragEnd = { tiltX = 0f; tiltY = 0f },
-                    onDragCancel = { tiltX = 0f; tiltY = 0f },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        tiltY = (tiltY + dragAmount.x * 0.06f).coerceIn(-10f, 10f)
-                        tiltX = (tiltX - dragAmount.y * 0.06f).coerceIn(-10f, 10f)
-                    }
-                )
-            }
+            .then(
+                if (!isStorePreview) {
+                    Modifier
+                        .graphicsLayer {
+                            rotationX = tiltX
+                            rotationY = tiltY
+                            cameraDistance = 14f * density
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = { tiltX = 0f; tiltY = 0f },
+                                onDragCancel = { tiltX = 0f; tiltY = 0f },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    tiltY = (tiltY + dragAmount.x * 0.06f).coerceIn(-10f, 10f)
+                                    tiltX = (tiltX - dragAmount.y * 0.06f).coerceIn(-10f, 10f)
+                                }
+                            )
+                        }
+                } else Modifier
+            )
             .shadow(
-                elevation = 18.dp,
+                elevation = if (isStorePreview) 8.dp else 18.dp,
                 shape = RoundedCornerShape(26.dp),
                 ambientColor = visuals.gradientMiddle.copy(alpha = 0.45f),
                 spotColor = visuals.gradientStart.copy(alpha = 0.55f)
@@ -493,32 +540,27 @@ fun MidoWalletCard(
                     listOf(
                         Color.White.copy(alpha = 0.55f),
                         Color.White.copy(alpha = 0.08f),
-                        visuals.accent.copy(alpha = 0.4f)
+                        visuals.accent.copy(alpha = 0.45f)
                     )
                 ),
                 shape = RoundedCornerShape(26.dp)
             )
     ) {
-        // Metallic background arcs & moving shimmer streak
+        // Distinct theme artwork pattern + moving shimmer streak
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.09f),
-                radius = size.width * 0.48f,
-                center = Offset(size.width * 0.90f, size.height * 0.12f)
-            )
-            drawCircle(
-                color = visuals.accent.copy(alpha = 0.14f),
-                radius = size.width * 0.36f,
-                center = Offset(size.width * 0.12f, size.height * 0.95f)
+            drawCardPatternOverlay(
+                pattern = pattern,
+                accent = visuals.accent,
+                contentColor = visuals.contentColor
             )
 
-            // Diagonal moving sheen just like the video
+            // Diagonal moving sheen
             val streakX = size.width * shimmerProgress
             drawLine(
                 brush = Brush.linearGradient(
                     colors = listOf(
                         Color.Transparent,
-                        visuals.shimmerColor.copy(alpha = 0.24f),
+                        visuals.shimmerColor.copy(alpha = if (isStorePreview) 0.14f else 0.24f),
                         Color.Transparent
                     ),
                     start = Offset(streakX - 90f, 0f),

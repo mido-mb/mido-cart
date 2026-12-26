@@ -8,6 +8,7 @@ import com.example.data.model.GiftCode
 import com.example.data.model.PrivateCard
 import com.example.data.model.QrPayPayload
 import com.example.data.model.RewardsConfig
+import com.example.data.model.TradePosition
 import com.example.data.model.UiState
 import com.example.data.model.Wallet
 import com.example.data.model.WalletTransaction
@@ -81,6 +82,20 @@ class WalletViewModel(
             .catch { error ->
                 val root = unwrapFirestoreErrorOrRethrow(error)
                 Log.w(TAG, "Error observing leaderboard", root)
+                emit(UiState.Error(friendlyArabicError(root)))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
+
+    val tradesState: StateFlow<UiState<List<TradePosition>>> =
+        repository.observeTrades(currentUserId)
+            .map<List<TradePosition>, UiState<List<TradePosition>>> { UiState.Success(it) }
+            .catch { error ->
+                val root = unwrapFirestoreErrorOrRethrow(error)
+                Log.w(TAG, "Error observing trades", root)
                 emit(UiState.Error(friendlyArabicError(root)))
             }
             .stateIn(
@@ -280,6 +295,25 @@ class WalletViewModel(
         }
     }
 
+    fun updateProfile(
+        displayName: String,
+        avatarColorHex: String,
+        avatarImageBase64: String? = null,
+        onSaved: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.updateProfile(displayName, avatarColorHex, avatarImageBase64)
+            _isBusy.value = false
+            result.onSuccess {
+                _messages.tryEmit("تم حفظ تعديلات الحساب والصورة الشخصية بنجاح.")
+                onSaved()
+            }.onFailure { error ->
+                _messages.tryEmit(friendlyArabicError(error))
+            }
+        }
+    }
+
     fun unlockTheme(themeId: String) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -292,6 +326,54 @@ class WalletViewModel(
                     amountText = "ثيم جديد ✓",
                     isGold = themeId == "mido_gold"
                 )
+            }.onFailure { error ->
+                _messages.tryEmit(friendlyArabicError(error))
+            }
+        }
+    }
+
+    // ---------- Virtual MD COIN Trading ----------
+
+    fun openTrade(
+        direction: String,
+        stake: Long,
+        entryPrice: Double,
+        durationSec: Long,
+        onOpened: (TradePosition) -> Unit,
+        onFailed: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.openTrade(direction, stake, entryPrice, durationSec)
+            _isBusy.value = false
+            result.onSuccess { trade ->
+                onOpened(trade)
+            }.onFailure { error ->
+                _messages.tryEmit(friendlyArabicError(error))
+                onFailed()
+            }
+        }
+    }
+
+    fun settleTrade(
+        tradeId: String,
+        exitPrice: Double,
+        onSettled: (TradePosition) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = repository.settleTrade(tradeId, exitPrice)
+            result.onSuccess { settled ->
+                when (settled.status) {
+                    "won" -> _celebration.value = CelebrationEvent(
+                        titleAr = "صحّا! ربحت",
+                        subtitleAr = "توقّعك كان صائباً — تمت مضاعفة الصفقة ×2",
+                        amountText = "+${CardCryptoUtils.formatMc(settled.payout)} MD COIN",
+                        isGold = true
+                    )
+                    "tie" -> _messages.tryEmit("انتهت الصفقة بالتعادل — تم استرجاع ${CardCryptoUtils.formatMc(settled.payout)} MD COIN.")
+                    else -> _messages.tryEmit("للأسف انتهت الصفقة بخسارة ${CardCryptoUtils.formatMc(settled.stake)} MD COIN.")
+                }
+                onSettled(settled)
             }.onFailure { error ->
                 _messages.tryEmit(friendlyArabicError(error))
             }

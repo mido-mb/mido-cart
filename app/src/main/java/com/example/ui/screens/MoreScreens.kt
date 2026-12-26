@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -23,13 +24,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,7 +78,9 @@ import com.example.data.util.CardCryptoUtils
 import com.example.ui.components.MidoCoin3D
 import com.example.ui.components.MidoWalletCard
 import com.example.ui.components.StampedBadge
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.CardRarity
 import com.example.ui.theme.MidoDeepBlue
 import com.example.ui.theme.MidoErrorRed
 import com.example.ui.theme.MidoGold
@@ -211,7 +217,18 @@ fun LeaderboardScreen(
                                     }
                                 }
 
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(10.dp))
+
+                                UserAvatar(
+                                    displayName = wallet.displayName,
+                                    avatarColorHex = wallet.avatarColorHex,
+                                    avatarImageBase64 = wallet.avatarImageBase64,
+                                    size = 38.dp,
+                                    borderWidth = 1.5.dp,
+                                    borderColor = medalColor.copy(alpha = 0.8f)
+                                )
+
+                                Spacer(Modifier.width(10.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -264,9 +281,40 @@ fun LeaderboardScreen(
     }
 }
 
-/**
- * Unlockable Card Themes Store — live shimmering previews!
- */
+private data class ThemeFilterChip(val key: String, val labelAr: String)
+
+private val themeFilterChips = listOf(
+    ThemeFilterChip("ALL", "الكل"),
+    ThemeFilterChip("OWNED", "مملوكة"),
+    ThemeFilterChip("CLASSIC", "أساسي"),
+    ThemeFilterChip("RARE", "مميز"),
+    ThemeFilterChip("EPIC", "فاخر"),
+    ThemeFilterChip("ULTRA", "نادر جداً"),
+    ThemeFilterChip("LEGENDARY", "أسطوري"),
+    ThemeFilterChip("MYTHIC", "خرافي")
+)
+
+private fun formatShortPrice(price: Long): String = when {
+    price >= 1_000_000L -> {
+        val m = price / 1_000_000.0
+        if (m == m.toLong().toDouble()) "${m.toLong()}M" else String.format(java.util.Locale.US, "%.1fM", m)
+    }
+    price >= 1_000L -> {
+        val k = price / 1_000.0
+        if (k == k.toLong().toDouble()) "${k.toLong()}K" else String.format(java.util.Locale.US, "%.1fK", k)
+    }
+    else -> price.toString()
+}
+
+private fun rarityForTierKey(tier: String): CardRarity = when (tier) {
+    "RARE" -> CardRarity.RARE
+    "EPIC" -> CardRarity.EPIC
+    "ULTRA" -> CardRarity.ULTRA
+    "LEGENDARY" -> CardRarity.LEGENDARY
+    "MYTHIC" -> CardRarity.MYTHIC
+    else -> CardRarity.CLASSIC
+}
+
 @Composable
 fun ThemesStoreScreen(
     wallet: Wallet?,
@@ -279,11 +327,33 @@ fun ThemesStoreScreen(
     val unlocked = wallet?.unlockedThemes ?: listOf("royal_blue")
     val active = wallet?.activeTheme ?: "royal_blue"
 
+    var selectedFilter by remember { mutableStateOf("ALL") }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortDescending by remember { mutableStateOf(false) }
+
+    val filteredThemes = remember(selectedFilter, searchQuery, sortDescending, unlocked) {
+        val q = searchQuery.trim()
+        val base = CardThemeCatalog.all.filter { opt ->
+            val matchFilter = when (selectedFilter) {
+                "ALL" -> true
+                "OWNED" -> opt.id in unlocked
+                else -> opt.rarityTier == selectedFilter
+            }
+            val matchSearch = q.isEmpty() ||
+                opt.titleAr.contains(q, ignoreCase = true) ||
+                opt.subtitleAr.contains(q, ignoreCase = true) ||
+                opt.priceMc.toString().contains(q)
+            matchFilter && matchSearch
+        }
+        if (sortDescending) base.sortedByDescending { it.priceMc } else base.sortedBy { it.priceMc }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -297,11 +367,17 @@ fun ThemesStoreScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "رجوع")
                     }
-                    Text(
-                        text = "ثيمات الكرت",
-                        style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.padding(start = 6.dp)
-                    )
+                    Column {
+                        Text(
+                            text = "متجر الثيمات",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "${CardThemeCatalog.all.size} ثيم مميز • مملوك ${unlocked.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Surface(
@@ -310,13 +386,13 @@ fun ThemesStoreScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         MidoCoin3D(size = 18.dp, animateGleam = false)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = "${CardCryptoUtils.formatMc(balance)} MD COIN",
+                                text = CardCryptoUtils.formatMc(balance),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -327,50 +403,166 @@ fun ThemesStoreScreen(
             }
         }
 
-        items(CardThemeCatalog.all, key = { it.id }) { option ->
+        // Search + Sort toggle
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it.take(30) },
+                    placeholder = { Text("ابحث عن ثيم أو سعر...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "مسح")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("themes_search_input")
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (sortDescending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { sortDescending = !sortDescending }
+                        .testTag("themes_sort_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = if (sortDescending) "الأغلى أولاً" else "الأرخص أولاً",
+                            tint = if (sortDescending) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Rarity filter chips
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(themeFilterChips, key = { it.key }) { chip ->
+                    val selected = selectedFilter == chip.key
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { selectedFilter = chip.key }
+                            .testTag("theme_filter_${chip.key}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = chip.labelAr,
+                                fontFamily = CairoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "النتائج: ${filteredThemes.size} ثيم • الترتيب: ${if (sortDescending) "الأغلى أولاً" else "الأرخص أولاً"}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        items(filteredThemes, key = { it.id }) { option ->
             val isUnlocked = option.id in unlocked
             val isActive = option.id == active
             val canAfford = balance >= option.priceMc
+            val rarity = rarityForTierKey(option.rarityTier)
 
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (rarity == CardRarity.MYTHIC || rarity == CardRarity.LEGENDARY) {
+                            Modifier.border(
+                                1.2.dp,
+                                rarity.badgeColor.copy(alpha = 0.55f),
+                                RoundedCornerShape(26.dp)
+                            )
+                        } else Modifier
+                    )
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         MidoWalletCard(
                             holderName = wallet?.displayName ?: "محفظة ميدو",
                             cardLast4 = wallet?.cardLast4 ?: "4821",
                             themeId = option.id,
                             revealed = false,
                             privateCard = null,
-                            showRevealButton = false
+                            showRevealButton = false,
+                            isStorePreview = true
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(
-                                    text = option.titleAr,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = option.titleAr,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = rarity.badgeColor.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = rarity.labelAr,
+                                            fontFamily = CairoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            color = rarity.badgeColor,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = option.subtitleAr,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
 
                             when {
                                 isActive -> {
                                     Text(
-                                        text = "مُفعَّل",
+                                        text = "مُفعَّل ✓",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MidoSuccessGreen
                                     )
@@ -394,18 +586,33 @@ fun ThemesStoreScreen(
                                         Icon(
                                             Icons.Rounded.Lock,
                                             contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(14.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(5.dp))
                                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                             Text(
-                                                text = "${option.priceMc} MD COIN",
+                                                text = if (option.priceMc >= 10_000L) {
+                                                    "${formatShortPrice(option.priceMc)} MD"
+                                                } else {
+                                                    "${CardCryptoUtils.formatMc(option.priceMc)} MD"
+                                                },
                                                 fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
                                             )
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if (!isUnlocked && option.priceMc >= 10_000L) {
+                            Spacer(Modifier.height(4.dp))
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = "السعر الكامل: ${CardCryptoUtils.formatMc(option.priceMc)} MD COIN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = rarity.badgeColor
+                                )
                             }
                         }
                     }
@@ -416,7 +623,7 @@ fun ThemesStoreScreen(
                             color = MidoSuccessGreen,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(20.dp)
+                                .padding(18.dp)
                         )
                     }
                 }

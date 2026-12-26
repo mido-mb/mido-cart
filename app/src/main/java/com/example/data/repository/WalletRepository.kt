@@ -6,6 +6,7 @@ import com.example.data.model.CardThemeCatalog
 import com.example.data.model.GiftCode
 import com.example.data.model.PrivateCard
 import com.example.data.model.RewardsConfig
+import com.example.data.model.TradePosition
 import com.example.data.model.Wallet
 import com.example.data.model.WalletTransaction
 import com.example.data.util.CardCryptoUtils
@@ -132,6 +133,27 @@ class WalletRepository(
             }
             .catch { error ->
                 logIfStillSignedIn(error, OperationType.LIST, "giftCodes", userId)
+                throw error
+            }
+
+    fun observeTrades(userId: String): Flow<List<TradePosition>> =
+        db.collection("wallets").document(userId).collection("trades")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(20)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(
+                    TradePosition::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            .catch { error ->
+                logIfStillSignedIn(
+                    error,
+                    OperationType.LIST,
+                    "wallets/$userId/trades",
+                    userId
+                )
                 throw error
             }
 
@@ -600,6 +622,46 @@ class WalletRepository(
         }
     }
 
+    suspend fun updateProfile(
+        displayName: String,
+        avatarColorHex: String,
+        avatarImageBase64: String? = null
+    ): Result<Unit> {
+        val cleanName = displayName.trim().take(40)
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalArgumentException("يرجى إدخال اسم حساب صالح."))
+        }
+        val cleanColor = if (avatarColorHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) {
+            avatarColorHex
+        } else {
+            "#0EA5E9"
+        }
+        if (avatarImageBase64 != null && avatarImageBase64.length > 32_000) {
+            return Result.failure(IllegalArgumentException("حجم الصورة كبير جداً، اختر صورة أصغر."))
+        }
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            path = walletRef.path
+            val payload = mutableMapOf<String, Any>(
+                "displayName" to cleanName,
+                "avatarColorHex" to cleanColor,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (avatarImageBase64 != null) {
+                payload["avatarImageBase64"] = avatarImageBase64
+            }
+            walletRef.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun unlockAndEquipTheme(themeId: String): Result<Unit> {
         val theme = CardThemeCatalog.byId(themeId)
         var path = "wallets"
@@ -644,6 +706,187 @@ class WalletRepository(
             }.await()
 
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---------- Virtual MD COIN Trading ----------
+
+    suspend fun openTrade(
+        direction: String,
+        stake: Long,
+        entryPrice: Double,
+        durationSec: Long
+    ): Result<TradePosition> {
+        val dir = if (direction == "sell") "sell" else "buy"
+        if (stake !in 1L..100_000L) {
+            return Result.failure(IllegalArgumentException("مبلغ الصفقة يجب أن يكون بين 1 و 100,000 MD COIN."))
+        }
+        if (durationSec !in setOf(10L, 20L, 30L, 60L)) {
+            return Result.failure(IllegalArgumentException("اختر مدة صالحة (10 أو 20 أو 30 أو 60 ثانية)."))
+        }
+        val safeEntry = entryPrice.coerceIn(0.01, 999_999.0)
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val tradeId = newSafeId("trd")
+            val tradeRef = walletRef.collection("trades").document(tradeId)
+            val txId = newSafeId("trdx")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = tradeRef.path
+
+            val label = if (dir == "buy") "شراء" else "بيع"
+            val opened = db.runTransaction { tx ->
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+                if (wallet.balance < stake) {
+                    error("رصيدك غير كافٍ لفتح هذه الصفقة.")
+                }
+
+                tx.set(
+                    tradeRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "direction" to dir,
+                        "stake" to stake,
+                        "entryPrice" to safeEntry,
+                        "durationSec" to durationSec,
+                        "status" to "open",
+                        "payout" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to wallet.balance - stake,
+                        "lastTradeId" to tradeId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "counterpartyUid" to "",
+                        "counterpartyName" to "منصة التداول",
+                        "type" to "trade_stake",
+                        "amount" to -stake,
+                        "title" to "فتح صفقة $label (${durationSec}ث)".take(80),
+                        "referenceId" to tradeId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                TradePosition(
+                    id = tradeId,
+                    ownerUid = uid,
+                    direction = dir,
+                    stake = stake,
+                    entryPrice = safeEntry,
+                    durationSec = durationSec,
+                    status = "open",
+                    payout = 0L
+                )
+            }.await()
+
+            Result.success(opened)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun settleTrade(
+        tradeId: String,
+        exitPrice: Double
+    ): Result<TradePosition> {
+        val safeExit = exitPrice.coerceIn(0.01, 999_999.0)
+        var path = "wallets"
+        return try {
+            val uid = requireUserId()
+            val walletRef = db.collection("wallets").document(uid)
+            val tradeRef = walletRef.collection("trades").document(tradeId)
+            val txId = newSafeId("trds")
+            val txRef = walletRef.collection("transactions").document(txId)
+            path = tradeRef.path
+
+            val settled = db.runTransaction { tx ->
+                val tradeSnap = tx.get(tradeRef)
+                val trade = tradeSnap.toObject(TradePosition::class.java)
+                    ?: error("لم يتم العثور على الصفقة.")
+                if (trade.status != "open") {
+                    return@runTransaction trade
+                }
+                val wallet = tx.get(walletRef).toObject(Wallet::class.java)
+                    ?: error("المحفظة غير جاهزة.")
+
+                val diff = safeExit - trade.entryPrice
+                val status = when {
+                    kotlin.math.abs(diff) < 0.0001 -> "tie"
+                    trade.direction == "buy" && diff > 0.0 -> "won"
+                    trade.direction == "sell" && diff < 0.0 -> "won"
+                    else -> "lost"
+                }
+                val payout = when (status) {
+                    "won" -> trade.stake * 2L
+                    "tie" -> trade.stake
+                    else -> 0L
+                }
+                val label = if (trade.direction == "buy") "شراء" else "بيع"
+
+                tx.update(
+                    tradeRef,
+                    mapOf(
+                        "status" to status,
+                        "exitPrice" to safeExit,
+                        "payout" to payout,
+                        "settledAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                if (payout > 0L) {
+                    tx.update(
+                        walletRef,
+                        mapOf(
+                            "balance" to wallet.balance + payout,
+                            "lastSettledTradeId" to tradeId,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    tx.set(
+                        txRef,
+                        mapOf(
+                            "ownerUid" to uid,
+                            "counterpartyUid" to "",
+                            "counterpartyName" to "منصة التداول",
+                            "type" to if (status == "won") "trade_win" else "trade_refund",
+                            "amount" to payout,
+                            "title" to if (status == "won") {
+                                "ربح صفقة $label (×2)".take(80)
+                            } else {
+                                "استرجاع صفقة $label (تعادل)".take(80)
+                            },
+                            "referenceId" to tradeId,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                trade.copy(
+                    status = status,
+                    exitPrice = safeExit,
+                    payout = payout
+                )
+            }.await()
+
+            Result.success(settled)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

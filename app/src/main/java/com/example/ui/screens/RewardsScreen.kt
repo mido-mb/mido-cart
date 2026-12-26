@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,8 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -253,76 +257,179 @@ fun RewardsScreen(
 
                     Spacer(Modifier.height(18.dp))
 
-                    // Wheel + Top Pointer
+                    // Wheel + Metallic Rim + Top Pointer
                     Box(
-                        modifier = Modifier.size(240.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sizeIn(maxWidth = 280.dp, maxHeight = 280.dp)
+                            .aspectRatio(1f),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val count = wheelSegments.size
                             val sweep = 360f / count
-                            val radius = size.minDimension / 2f - 8.dp.toPx()
-                            val topLeft = Offset(
-                                (size.width - radius * 2f) / 2f,
-                                (size.height - radius * 2f) / 2f
-                            )
-                            val arcSize = Size(radius * 2f, radius * 2f)
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val center = Offset(cx, cy)
+                            val outerRadius = size.minDimension / 2f - 10.dp.toPx()
+                            val wheelRadius = outerRadius - 8.dp.toPx()
+                            val topLeft = Offset(cx - wheelRadius, cy - wheelRadius)
+                            val arcSize = Size(wheelRadius * 2f, wheelRadius * 2f)
 
-                            rotate(degrees = wheelRotation.value) {
+                            // Soft outer shadow ring
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 0.28f),
+                                radius = outerRadius + 3.dp.toPx(),
+                                center = Offset(cx, cy + 4.dp.toPx())
+                            )
+
+                            // Outer metallic bezel
+                            drawCircle(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color(0xFF38BDF8), Color(0xFF0C3D75), Color(0xFF1E3A8A))
+                                ),
+                                radius = outerRadius,
+                                center = center
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.7f),
+                                radius = outerRadius,
+                                center = center,
+                                style = Stroke(width = 1.8.dp.toPx())
+                            )
+
+                            val valuePaint = android.graphics.Paint().apply {
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                isFakeBoldText = true
+                                isAntiAlias = true
+                                textSize = 18.sp.toPx()
+                            }
+                            val unitPaint = android.graphics.Paint().apply {
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                isFakeBoldText = true
+                                isAntiAlias = true
+                                textSize = 10.sp.toPx()
+                                letterSpacing = 0.06f
+                            }
+
+                            rotate(degrees = wheelRotation.value, pivot = center) {
+                                // Colored segments
                                 for (i in 0 until count) {
                                     val start = i * sweep - 90f
-                                    val color = when {
-                                        wheelSegments[i] == maxSpin -> MidoGold
+                                    val prize = wheelSegments[i]
+                                    val isJackpot = prize == maxSpin
+                                    val sliceColor = when {
+                                        isJackpot -> MidoGold
+                                        prize == 0L -> Color(0xFF0F294A)
                                         i % 2 == 0 -> MidoDeepBlue
                                         else -> MidoSkyBlue
                                     }
                                     drawArc(
-                                        color = color,
+                                        color = sliceColor,
                                         startAngle = start,
                                         sweepAngle = sweep,
                                         useCenter = true,
                                         topLeft = topLeft,
                                         size = arcSize
                                     )
-                                    // Label inside slice
-                                    val midRad = (start + sweep / 2f) * (PI / 180.0)
-                                    val lx = size.width / 2f + (radius * 0.62f * cos(midRad)).toFloat()
-                                    val ly = size.height / 2f + (radius * 0.62f * sin(midRad)).toFloat()
-                                    val textPaint = android.graphics.Paint().apply {
-                                        this.color = if (wheelSegments[i] == maxSpin)
-                                            android.graphics.Color.rgb(39, 23, 2)
-                                        else android.graphics.Color.WHITE
-                                        textSize = 15.sp.toPx()
-                                        textAlign = android.graphics.Paint.Align.CENTER
-                                        isFakeBoldText = true
-                                        isAntiAlias = true
-                                    }
-                                    drawContext.canvas.nativeCanvas.drawText(
-                                        "${wheelSegments[i]} MD COIN",
-                                        lx,
-                                        ly + 5.dp.toPx(),
-                                        textPaint
+                                }
+
+                                // Crisp slice divider lines
+                                for (i in 0 until count) {
+                                    val rad = (i * sweep - 90f) * (PI / 180.0)
+                                    drawLine(
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        start = center,
+                                        end = Offset(
+                                            cx + (wheelRadius * cos(rad)).toFloat(),
+                                            cy + (wheelRadius * sin(rad)).toFloat()
+                                        ),
+                                        strokeWidth = 2.dp.toPx()
                                     )
                                 }
+
+                                // Inner border ring around wheel face
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    radius = wheelRadius,
+                                    center = center,
+                                    style = Stroke(width = 2.5.dp.toPx())
+                                )
+
+                                // Radial rotated labels — guaranteed zero overlap across slices or hub
+                                for (i in 0 until count) {
+                                    val prize = wheelSegments[i]
+                                    val isJackpot = prize == maxSpin
+                                    val midDeg = i * sweep - 90f + sweep / 2f
+                                    val labelColor = if (isJackpot) {
+                                        android.graphics.Color.rgb(66, 36, 4)
+                                    } else if (prize == 0L) {
+                                        android.graphics.Color.rgb(203, 213, 225)
+                                    } else {
+                                        android.graphics.Color.WHITE
+                                    }
+                                    valuePaint.color = labelColor
+                                    unitPaint.color = labelColor
+
+                                    val canvas = drawContext.canvas.nativeCanvas
+                                    canvas.save()
+                                    // Rotate so slice midpoint points along +Y/-Y cleanly toward rim
+                                    canvas.rotate(midDeg + 90f, cx, cy)
+                                    val radialY = cy - wheelRadius * 0.65f
+                                    canvas.drawText(
+                                        "$prize",
+                                        cx,
+                                        radialY + 2.dp.toPx(),
+                                        valuePaint
+                                    )
+                                    canvas.drawText(
+                                        "MD",
+                                        cx,
+                                        radialY + 14.dp.toPx(),
+                                        unitPaint
+                                    )
+                                    canvas.restore()
+                                }
+
+                                // Center halo separating hub from slice dividers
                                 drawCircle(
                                     color = Color.White,
-                                    radius = radius,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4.dp.toPx())
+                                    radius = 30.dp.toPx(),
+                                    center = center
                                 )
                             }
 
-                            // Top metallic pointer triangle
+                            // Rim pegs around the metallic bezel (fixed to bezel for crisp look)
+                            val pegRadius = outerRadius - 4.dp.toPx()
+                            for (i in 0 until count) {
+                                val rad = (i * sweep - 90f + wheelRotation.value) * (PI / 180.0)
+                                val px = cx + (pegRadius * cos(rad)).toFloat()
+                                val py = cy + (pegRadius * sin(rad)).toFloat()
+                                drawCircle(
+                                    color = if (i % 2 == 0) MidoGold else Color.White,
+                                    radius = 3.2.dp.toPx(),
+                                    center = Offset(px, py)
+                                )
+                            }
+
+                            // Sleek top pointer pin with white border & gold rivet
                             val ptr = Path().apply {
-                                moveTo(size.width / 2f, 24.dp.toPx())
-                                lineTo(size.width / 2f - 12.dp.toPx(), 0f)
-                                lineTo(size.width / 2f + 12.dp.toPx(), 0f)
+                                moveTo(cx, 29.dp.toPx())
+                                lineTo(cx - 12.dp.toPx(), 4.dp.toPx())
+                                lineTo(cx + 12.dp.toPx(), 4.dp.toPx())
                                 close()
                             }
-                            drawPath(ptr, color = Color(0xFFDC2626))
+                            drawPath(ptr, color = Color.White, style = Stroke(width = 4.dp.toPx()))
+                            drawPath(ptr, color = Color(0xFFEF4444))
+                            drawCircle(
+                                color = MidoGold,
+                                radius = 3.5.dp.toPx(),
+                                center = Offset(cx, 10.dp.toPx())
+                            )
                         }
 
-                        // Center hub coin
-                        MidoCoin3D(size = 52.dp, goldVariant = true)
+                        // Center hub coin cleanly nested inside the white halo
+                        MidoCoin3D(size = 54.dp, goldVariant = true)
                     }
 
                     if (lastSpinResult != null) {
@@ -404,7 +511,7 @@ fun RewardsScreen(
                 if (spinDoneToday && !isSpinning) {
                     StampedBadge(
                         label = "مُستخدَمة ✓",
-                        color = MidoDeepBlue,
+                        color = MidoSkyLight,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(14.dp)
@@ -424,14 +531,14 @@ fun RewardsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,
-                        color = MidoDeepBlue.copy(alpha = 0.12f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Redeem,
                                 contentDescription = "كود هدية",
-                                tint = MidoDeepBlue,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                         }

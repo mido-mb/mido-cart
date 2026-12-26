@@ -22,17 +22,20 @@
         "displayName": { "type": "string", "description": "User display name (1..40 chars)." },
         "cardLast4": { "type": "string", "description": "Last 4 digits of the secret card for visual display only." },
         "avatarColorHex": { "type": "string", "description": "Accent hex color for avatar ring." },
+        "avatarImageBase64": { "type": "string", "description": "Optional compressed square JPEG avatar thumbnail (Base64, max 32KB)." },
         "balance": { "type": "integer", "description": "Non-negative MC coin balance." },
         "activeTheme": {
           "type": "string",
-          "enum": ["royal_blue", "glacier_sky", "emerald_forest", "sunset_coral", "midnight_sapphire", "violet_nebula", "rose_quartz", "crimson_ruby", "amber_desert", "turquoise_lagoon", "ocean_aurora", "mint_fresh", "carbon_black", "silver_platinum", "algeria_green", "neon_cyber", "galaxy_purple", "mido_gold", "diamond_ice", "obsidian_gold"]
+          "description": "Legacy theme ID or tiered theme ID matching t_<price>_<slug>."
         },
-        "unlockedThemes": { "type": "array", "description": "Bounded list (1..20) of unlocked card theme IDs." },
+        "unlockedThemes": { "type": "array", "description": "Bounded list (1..400) of unlocked card theme IDs." },
         "lastDailyClaimEpochDay": { "type": "integer", "description": "UTC epoch day of last daily reward claim." },
         "lastSpinEpochDay": { "type": "integer", "description": "UTC epoch day of last lucky wheel spin." },
         "lastTransferTxId": { "type": "string", "description": "ID of last outgoing transfer receipt." },
         "lastReceiveTxId": { "type": "string", "description": "ID of last incoming transfer receipt." },
         "lastGiftCode": { "type": "string", "description": "Last redeemed gift code." },
+        "lastTradeId": { "type": "string", "description": "ID of last opened trade position." },
+        "lastSettledTradeId": { "type": "string", "description": "ID of last settled winning or tied trade position." },
         "developerBadge": { "type": "boolean", "description": "Server-verified developer flag." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
@@ -62,7 +65,7 @@
         "counterpartyName": { "type": "string" },
         "type": {
           "type": "string",
-          "enum": ["transfer_in", "transfer_out", "daily_reward", "spin_wheel", "gift_code", "theme_unlock", "dev_adjust"]
+          "enum": ["transfer_in", "transfer_out", "daily_reward", "spin_wheel", "gift_code", "theme_unlock", "dev_adjust", "game_topup", "trade_stake", "trade_win", "trade_refund"]
         },
         "amount": { "type": "integer" },
         "title": { "type": "string" },
@@ -114,6 +117,24 @@
         "redeemedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "code", "rewardAmount", "redeemedAt"]
+    },
+    "TradePosition": {
+      "title": "TradePosition",
+      "description": "Simulated virtual MD COIN trade position with terminal status lock and capped integer payout.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "direction": { "type": "string", "enum": ["buy", "sell"] },
+        "stake": { "type": "integer", "description": "Deposited MD COIN amount (1..100000)." },
+        "entryPrice": { "type": "number", "description": "Price when trade started." },
+        "exitPrice": { "type": "number", "description": "Price when trade ended." },
+        "durationSec": { "type": "integer", "description": "Trade duration in seconds (10, 20, 30, or 60)." },
+        "status": { "type": "string", "enum": ["open", "won", "lost", "tie"] },
+        "payout": { "type": "integer", "description": "0 on loss, stake on tie, stake*2 on win." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "settledAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "direction", "stake", "entryPrice", "durationSec", "status", "payout", "createdAt"]
     }
   },
   "firestore": {
@@ -132,6 +153,10 @@
     "/wallets/{userId}/transactions/{txId}": {
       "schema": { "$ref": "#/entities/WalletTransaction" },
       "description": "Immutable transaction history for each wallet."
+    },
+    "/wallets/{userId}/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradePosition" },
+      "description": "Virtual MD COIN trading positions scoped to each wallet owner."
     },
     "/transfers/{txId}": {
       "schema": { "$ref": "#/entities/TransferReceipt" },

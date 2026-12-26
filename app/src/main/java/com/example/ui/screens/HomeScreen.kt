@@ -32,7 +32,9 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SouthWest
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -62,6 +64,7 @@ import com.example.data.util.CardCryptoUtils
 import com.example.ui.components.AnimatedBalanceText
 import com.example.ui.components.MidoCoin3D
 import com.example.ui.components.MidoWalletCard
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.MidoDeepBlue
 import com.example.ui.theme.MidoErrorRed
 import com.example.ui.theme.MidoGoldDeep
@@ -90,6 +93,7 @@ fun HomeScreen(
     onOpenRewards: () -> Unit,
     onOpenThemes: () -> Unit,
     onOpenLeaderboard: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenDeveloperPanel: () -> Unit
 ) {
     LazyColumn(
@@ -97,59 +101,86 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // 1. Greeting Header (inspired by video 00:00 "Salam, Yacine")
+        // 1. Greeting Header with User Avatar & Settings Button
         item {
-            val userName = when (walletState) {
-                is UiState.Success -> walletState.data?.displayName ?: "صديقنا"
-                else -> "صديقنا"
-            }
+            val wallet = (walletState as? UiState.Success)?.data
+            val userName = wallet?.displayName ?: "صديقنا"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "أهلاً، ${userName.split(" ").firstOrNull() ?: userName}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        if (isDeveloperVerified) {
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MidoGoldDeep.copy(alpha = 0.16f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenSettings)
+                        .padding(end = 6.dp)
+                ) {
+                    UserAvatar(
+                        displayName = userName,
+                        avatarColorHex = wallet?.avatarColorHex ?: "#0EA5E9",
+                        avatarImageBase64 = wallet?.avatarImageBase64 ?: "",
+                        size = 46.dp,
+                        borderWidth = 2.dp,
+                        borderColor = MidoSkyBlue.copy(alpha = 0.7f)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "أهلاً، ${userName.split(" ").firstOrNull() ?: userName}",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1
+                            )
+                            if (isDeveloperVerified) {
+                                Spacer(Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MidoGoldDeep.copy(alpha = 0.16f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AdminPanelSettings,
-                                        contentDescription = "حساب المطور",
-                                        tint = MidoGoldDeep,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "المطور",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MidoGoldDeep
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AdminPanelSettings,
+                                            contentDescription = "حساب المطور",
+                                            tint = MidoGoldDeep,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            text = "المطور",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MidoGoldDeep
+                                        )
+                                    }
                                 }
                             }
                         }
+                        Text(
+                            text = "محفظة ميدو الرقمية",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Text(
-                        text = "محفظة ميدو الرقمية",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("home_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "إعدادات الحساب",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier.testTag("home_theme_toggle")
@@ -158,16 +189,6 @@ fun HomeScreen(
                             imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = "تغيير المظهر",
                             tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    IconButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("home_sign_out_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "تسجيل الخروج",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -546,10 +567,11 @@ private fun QuickCircleAction(
 private fun TransactionRowCard(tx: WalletTransaction) {
     val isPositive = tx.amount >= 0L
     val accent = when (tx.type) {
-        "transfer_in", "daily_reward", "gift_code" -> MidoSuccessGreen
+        "transfer_in", "daily_reward", "gift_code", "trade_win" -> MidoSuccessGreen
         "spin_wheel" -> MidoGoldDeep
-        "theme_unlock" -> MidoSkyBlue
+        "theme_unlock", "trade_refund" -> MidoSkyBlue
         "dev_adjust" -> MidoDeepBlue
+        "trade_stake" -> MidoErrorRed
         else -> MidoErrorRed
     }
     val icon = when (tx.type) {
@@ -559,6 +581,7 @@ private fun TransactionRowCard(tx: WalletTransaction) {
         "spin_wheel" -> Icons.Rounded.Casino
         "theme_unlock" -> Icons.Rounded.Palette
         "dev_adjust" -> Icons.Rounded.AdminPanelSettings
+        "trade_stake", "trade_win", "trade_refund" -> Icons.Rounded.ShowChart
         else -> Icons.AutoMirrored.Rounded.ArrowBack
     }
     val timeText = tx.createdAt?.toDate()?.let { date ->

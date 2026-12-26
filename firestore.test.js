@@ -422,3 +422,175 @@ test("Atomic QR card-to-card transfer succeeds; cheating/inflating balance fails
     alice.collection("wallets").orderBy("balance", "desc").limit(25).get()
   );
 });
+
+test("Trading enforces atomic stake deduction, terminal settle lock, and exact payout cap", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("wallets").doc(ALICE_UID).set(walletPayload(ALICE_UID, { balance: 20 }));
+    await db.collection("wallets").doc(BOB_UID).set(walletPayload(BOB_UID, { balance: 20, displayName: "سليم", cardLast4: "9012" }));
+  });
+
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const tradeId = "trade_001";
+  const ts = pastTime(500);
+
+  // Open trade with stake 10 atomically succeeds
+  const openBatch = alice.batch();
+  openBatch.set(alice.collection("wallets").doc(ALICE_UID).collection("trades").doc(tradeId), {
+    ownerUid: ALICE_UID,
+    direction: "buy",
+    stake: 10,
+    entryPrice: 100.5,
+    durationSec: 10,
+    status: "open",
+    payout: 0,
+    createdAt: ts,
+  });
+  openBatch.update(alice.collection("wallets").doc(ALICE_UID), {
+    balance: 10,
+    lastTradeId: tradeId,
+    updatedAt: ts,
+  });
+  openBatch.set(alice.collection("wallets").doc(ALICE_UID).collection("transactions").doc("tx_open_1"), {
+    ownerUid: ALICE_UID,
+    counterpartyUid: "",
+    counterpartyName: "منصة التداول",
+    type: "trade_stake",
+    amount: -10,
+    title: "فتح صفقة شراء",
+    referenceId: tradeId,
+    createdAt: ts,
+  });
+  await assertSucceeds(openBatch.commit());
+
+  // Cross-user read denied
+  await assertFails(
+    bob.collection("wallets").doc(ALICE_UID).collection("trades").doc(tradeId).get()
+  );
+
+  // Oversized payout (more than 2x stake) denied
+  const badWinBatch = alice.batch();
+  badWinBatch.update(alice.collection("wallets").doc(ALICE_UID).collection("trades").doc(tradeId), {
+    status: "won",
+    exitPrice: 102.0,
+    payout: 50,
+    settledAt: pastTime(200),
+  });
+  badWinBatch.update(alice.collection("wallets").doc(ALICE_UID), {
+    balance: 60,
+    lastSettledTradeId: tradeId,
+    updatedAt: pastTime(200),
+  });
+  await assertFails(badWinBatch.commit());
+
+  // Valid winning settlement (exact 2x stake = 20) succeeds
+  const winBatch = alice.batch();
+  winBatch.update(alice.collection("wallets").doc(ALICE_UID).collection("trades").doc(tradeId), {
+    status: "won",
+    exitPrice: 102.0,
+    payout: 20,
+    settledAt: pastTime(200),
+  });
+  winBatch.update(alice.collection("wallets").doc(ALICE_UID), {
+    balance: 30,
+    lastSettledTradeId: tradeId,
+    updatedAt: pastTime(200),
+  });
+  winBatch.set(alice.collection("wallets").doc(ALICE_UID).collection("transactions").doc("tx_win_1"), {
+    ownerUid: ALICE_UID,
+    counterpartyUid: "",
+    counterpartyName: "منصة التداول",
+    type: "trade_win",
+    amount: 20,
+    title: "ربح صفقة شراء",
+    referenceId: tradeId,
+    createdAt: pastTime(200),
+  });
+  await assertSucceeds(winBatch.commit());
+
+  // Double-settlement denied (terminal lock)
+  const doubleSettle = alice.batch();
+  doubleSettle.update(alice.collection("wallets").doc(ALICE_UID).collection("trades").doc(tradeId), {
+    status: "won",
+    exitPrice: 103.0,
+    payout: 20,
+    settledAt: pastTime(100),
+  });
+  doubleSettle.update(alice.collection("wallets").doc(ALICE_UID), {
+    balance: 50,
+    lastSettledTradeId: tradeId,
+    updatedAt: pastTime(100),
+  });
+  await assertFails(doubleSettle.commit());
+
+  // Open trade exceeding balance denied
+  const tooBig = alice.batch();
+  tooBig.set(alice.collection("wallets").doc(ALICE_UID).collection("trades").doc("trade_big"), {
+    ownerUid: ALICE_UID,
+    direction: "sell",
+    stake: 500,
+    entryPrice: 101.0,
+    durationSec: 20,
+    status: "open",
+    payout: 0,
+    createdAt: pastTime(100),
+  });
+  tooBig.update(alice.collection("wallets").doc(ALICE_UID), {
+    balance: -470,
+    lastTradeId: "trade_big",
+    updatedAt: pastTime(100),
+  });
+  await assertFails(tooBig.commit());
+});
+
+test("Profile editing and expensive tiered card theme unlock rules", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("wallets").doc(ALICE_UID).set(
+      walletPayload(ALICE_UID, { balance: 25000000 })
+    );
+  });
+
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Owner can update displayName, avatarColorHex, and compressed avatarImageBase64
+  await assertSucceeds(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      displayName: "ميدو الملك",
+      avatarColorHex: "#10B981",
+      avatarImageBase64: "dGVzdF9hdmF0YXJfYmFzZTY0",
+      updatedAt: pastTime(500),
+    })
+  );
+
+  // Another user cannot edit Alice's profile
+  await assertFails(
+    bob.collection("wallets").doc(ALICE_UID).update({
+      displayName: "مخترق",
+      updatedAt: pastTime(400),
+    })
+  );
+
+  // Trying to unlock a 25,000,000 theme for only 100 fails
+  await assertFails(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      balance: 24999900,
+      activeTheme: "t_25000000_crown_imperial_01",
+      unlockedThemes: ["royal_blue", "t_25000000_crown_imperial_01"],
+      updatedAt: pastTime(300),
+    })
+  );
+
+  // Paying exact 25,000,000 succeeds
+  await assertSucceeds(
+    alice.collection("wallets").doc(ALICE_UID).update({
+      balance: 0,
+      activeTheme: "t_25000000_crown_imperial_01",
+      unlockedThemes: ["royal_blue", "t_25000000_crown_imperial_01"],
+      updatedAt: pastTime(200),
+    })
+  );
+});
+
+
