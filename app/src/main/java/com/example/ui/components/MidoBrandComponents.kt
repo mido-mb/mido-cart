@@ -73,10 +73,13 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -86,6 +89,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.CardThemeCatalog
 import com.example.data.model.CelebrationEvent
 import com.example.data.model.PrivateCard
@@ -111,7 +116,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Self-designed metallic MD COIN coin with gleaming bevel, engraved rim notches, and bold MD COIN monogram.
+ * Luxury 3D minted MD COIN medallion (sapphire blue & platinum, or 24K royal gold variant)
+ * with animated metallic gleam and crisp beveled outer ring.
  */
 @Composable
 fun MidoCoin3D(
@@ -120,146 +126,99 @@ fun MidoCoin3D(
     goldVariant: Boolean = false,
     animateGleam: Boolean = true
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "coin_gleam")
-    val gleamShift by infiniteTransition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "gleam"
-    )
+    val drawableRes = if (goldVariant) {
+        R.drawable.img_md_coin_gold_1798247099206
+    } else {
+        R.drawable.img_md_coin_blue_1798247099058
+    }
 
-    val outerLight = if (goldVariant) MidoGoldLight else MidoCyanGlow
-    val outerMid = if (goldVariant) MidoGold else MidoSkyBlue
-    val outerDark = if (goldVariant) MidoGoldDeep else MidoDeepBlue
-    val innerText = if (goldVariant) Color(0xFF451A03) else Color.White
+    val gleamShift = if (animateGleam) {
+        val infiniteTransition = rememberInfiniteTransition(label = "coin_gleam")
+        val value by infiniteTransition.animateFloat(
+            initialValue = -0.8f,
+            targetValue = 1.8f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "gleam"
+        )
+        value
+    } else {
+        -2f
+    }
+
+    val ringColors = if (goldVariant) {
+        listOf(MidoGoldLight, MidoGold, MidoGoldDeep, MidoGoldLight)
+    } else {
+        listOf(Color(0xFFE0F2FE), MidoCyanGlow, MidoDeepBlue, Color(0xFFBAE6FD))
+    }
+
+    val shadowColor = if (goldVariant) MidoGold.copy(alpha = 0.45f) else MidoSkyBlue.copy(alpha = 0.45f)
+    val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
 
     Box(
         modifier = modifier
             .size(size)
+            .shadow(
+                elevation = (size * 0.14f).coerceIn(2.dp, 12.dp),
+                shape = CircleShape,
+                ambientColor = shadowColor,
+                spotColor = shadowColor
+            )
+            .clip(CircleShape)
             .semantics { contentDescription = "عملة MD COIN" },
         contentAlignment = Alignment.Center
     ) {
+        AsyncImage(
+            model = drawableRes,
+            contentDescription = null,
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .scale(1.13f)
+        )
+
+        // Subtle animated specular sheen + crisp metallic rim bezel
         Canvas(modifier = Modifier.fillMaxSize()) {
             val radius = this.size.minDimension / 2f
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
 
-            // Outer rim bevel
-            drawCircle(
-                brush = Brush.linearGradient(
-                    colors = listOf(outerLight, outerMid, outerDark),
-                    start = Offset(0f, 0f),
-                    end = Offset(this.size.width, this.size.height)
-                ),
-                radius = radius,
-                center = center
-            )
-
-            // Engraved coin edge notches
-            val notchCount = 24
-            for (i in 0 until notchCount) {
-                val angle = (i * 360f / notchCount) * (PI / 180f)
-                val r1 = radius * 0.87f
-                val r2 = radius * 0.94f
-                drawLine(
-                    color = Color.White.copy(alpha = 0.45f),
-                    start = Offset(
-                        center.x + (r1 * cos(angle)).toFloat(),
-                        center.y + (r1 * sin(angle)).toFloat()
-                    ),
-                    end = Offset(
-                        center.x + (r2 * cos(angle)).toFloat(),
-                        center.y + (r2 * sin(angle)).toFloat()
-                    ),
-                    strokeWidth = (radius * 0.04f).coerceAtLeast(1f),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // Inner metallic face
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(outerLight.copy(alpha = 0.9f), outerMid, outerDark),
-                    center = Offset(center.x - radius * 0.25f, center.y - radius * 0.25f),
-                    radius = radius * 1.2f
-                ),
-                radius = radius * 0.80f,
-                center = center
-            )
-
-            // Specular inner ring
-            drawCircle(
-                color = Color.White.copy(alpha = 0.55f),
-                radius = radius * 0.72f,
-                center = center,
-                style = Stroke(width = (radius * 0.045f).coerceAtLeast(1f))
-            )
-
-            // Diagonal moving gleam highlight
-            if (animateGleam) {
+            if (animateGleam && gleamShift > -1.2f) {
                 val x = this.size.width * gleamShift
                 drawLine(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.36f),
                             Color.Transparent
                         ),
-                        start = Offset(x - radius * 0.5f, 0f),
-                        end = Offset(x + radius * 0.5f, this.size.height)
+                        start = Offset(x - radius * 0.45f, 0f),
+                        end = Offset(x + radius * 0.45f, this.size.height)
                     ),
-                    start = Offset(x - radius * 0.35f, 0f),
-                    end = Offset(x + radius * 0.35f, this.size.height),
-                    strokeWidth = radius * 0.32f
+                    start = Offset(x - radius * 0.3f, 0f),
+                    end = Offset(x + radius * 0.3f, this.size.height),
+                    strokeWidth = radius * 0.30f
                 )
             }
-        }
 
-        // Crisp monogram stays LTR and razor sharp inside the inner ring
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            if (size <= 32.dp) {
-                Text(
-                    text = "MD",
-                    color = innerText,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (size.value * 0.34f).sp,
-                    lineHeight = (size.value * 0.36f).sp,
-                    letterSpacing = (-0.4).sp,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            } else {
-                androidx.compose.foundation.layout.Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
-                ) {
-                    Text(
-                        text = "MD",
-                        color = innerText,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = (size.value * 0.25f).sp,
-                        lineHeight = (size.value * 0.25f).sp,
-                        letterSpacing = (-0.3).sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = "COIN",
-                        color = innerText.copy(alpha = 0.88f),
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = (size.value * 0.125f).sp,
-                        lineHeight = (size.value * 0.135f).sp,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+            // Razor-sharp outer beveled ring
+            val strokeW = (radius * 0.085f).coerceAtLeast(1.2.dp.toPx())
+            drawCircle(
+                brush = Brush.sweepGradient(colors = ringColors, center = center),
+                radius = radius - strokeW / 2f,
+                center = center,
+                style = Stroke(width = strokeW)
+            )
+            // Fine top highlight arc
+            drawCircle(
+                color = Color.White.copy(alpha = 0.38f),
+                radius = radius - strokeW * 1.15f,
+                center = center,
+                style = Stroke(width = (strokeW * 0.3f).coerceAtLeast(0.6f))
+            )
         }
     }
 }

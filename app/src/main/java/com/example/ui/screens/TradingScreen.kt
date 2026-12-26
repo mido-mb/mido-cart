@@ -54,10 +54,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,10 +96,97 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.random.Random
 
 private val tradeDurations = listOf(10L, 20L, 30L, 60L)
 private val quickStakes = listOf(1L, 5L, 10L, 25L, 50L)
+
+private const val CHART_POINT_COUNT = 44
+private const val TICK_INTERVAL_SEC = 0.58f
+
+/**
+ * Zero-allocation 60 FPS chart simulation state.
+ * Mutated inside withFrameNanos and read inside Canvas draw scope only.
+ */
+private class SmoothChartEngine {
+    val history = DoubleArray(CHART_POINT_COUNT)
+    var scrollFrac = 0f
+    var livePrice = 100.0
+    var targetPrice = 100.0
+    var lastTickPrice = 100.0
+    var displayMin = 92.0
+    var displayMax = 108.0
+    var elapsedSec = 0f
+    var gridOffsetSteps = 0f
+    var lastUiReadoutMs = 0L
+
+    init {
+        var p = 100.0
+        for (i in 0 until CHART_POINT_COUNT) {
+            p = (p + Random.nextDouble(-1.35, 1.35)).coerceIn(68.0, 148.0)
+            history[i] = p
+        }
+        livePrice = history[CHART_POINT_COUNT - 1]
+        lastTickPrice = history[CHART_POINT_COUNT - 2]
+        targetPrice = nextTarget(livePrice)
+        val lo = history.minOrNull() ?: 92.0
+        val hi = history.maxOrNull() ?: 108.0
+        val sp = (hi - lo).coerceAtLeast(4.0)
+        displayMin = lo - sp * 0.16
+        displayMax = hi + sp * 0.16
+    }
+
+    private fun nextTarget(prev: Double): Double {
+        val delta = Random.nextDouble(-2.15, 2.15)
+        val pull = (100.0 - prev) * 0.045
+        return (prev + delta + pull).coerceIn(58.0, 162.0)
+    }
+
+    fun step(dtSec: Float, entryPrice: Double?) {
+        val dt = dtSec.coerceIn(0f, 0.05f)
+        elapsedSec += dt
+        scrollFrac += dt / TICK_INTERVAL_SEC
+        gridOffsetSteps += dt / TICK_INTERVAL_SEC
+
+        // Smooth frame-rate-independent damping + tiny live micro-wave
+        val damp = 1.0 - exp((-6.2 * dt).toDouble())
+        val micro = sin((elapsedSec * 4.7f).toDouble()) * 0.045
+        livePrice = (livePrice + (targetPrice - livePrice) * damp + micro * dt * 2.4)
+            .coerceIn(55.0, 165.0)
+
+        if (scrollFrac >= 1f) {
+            scrollFrac -= 1f
+            // Shift left in-place (zero allocations)
+            System.arraycopy(history, 1, history, 0, CHART_POINT_COUNT - 1)
+            history[CHART_POINT_COUNT - 1] = livePrice
+            lastTickPrice = history[CHART_POINT_COUNT - 2]
+            targetPrice = nextTarget(livePrice)
+        }
+
+        // Smoothly damp Y-axis bounds so vertical scale glides cleanly
+        var minP = livePrice
+        var maxP = livePrice
+        for (i in 0 until CHART_POINT_COUNT) {
+            val v = history[i]
+            if (v < minP) minP = v
+            if (v > maxP) maxP = v
+        }
+        if (entryPrice != null) {
+            if (entryPrice < minP) minP = entryPrice
+            if (entryPrice > maxP) maxP = entryPrice
+        }
+        val span = (maxP - minP).coerceAtLeast(3.5)
+        val goalMin = minP - span * 0.16
+        val goalMax = maxP + span * 0.16
+        val axisDamp = 1.0 - exp((-4.8 * dt).toDouble())
+        displayMin += (goalMin - displayMin) * axisDamp
+        displayMax += (goalMax - displayMax) * axisDamp
+    }
+
+    fun startPrice(): Double = history[0]
+}
 
 @Composable
 fun TradingScreen(
@@ -122,20 +209,14 @@ fun TradingScreen(
     val balance = wallet?.balance ?: 0L
     val haptic = LocalHapticFeedback.current
 
-    // Live random-walk chart series (starts with 32 points around 100.00)
-    val prices = remember {
-        mutableStateListOf<Double>().apply {
-            var p = 100.0
-            repeat(32) {
-                p = (p + Random.nextDouble(-1.4, 1.4)).coerceIn(60.0, 160.0)
-                add(p)
-            }
-        }
-    }
-    var currentPrice by remember { mutableDoubleStateOf(prices.last()) }
-    var previousPrice by remember { mutableDoubleStateOf(prices.dropLast(1).lastOrNull() ?: 100.0) }
+    // Silky-smooth 60 FPS random-walk chart engine (zero per-frame allocations)
+    val chartEngine = remember { SmoothChartEngine() }
+    val frameTick = remember { mutableLongStateOf(0L) }
+
+    var currentPrice by remember { mutableDoubleStateOf(chartEngine.livePrice) }
+    var previousPrice by remember { mutableDoubleStateOf(chartEngine.lastTickPrice) }
     var priceChangePct by remember {
-        val base = prices.firstOrNull() ?: 100.0
+        val base = chartEngine.startPrice().coerceAtLeast(1.0)
         mutableDoubleStateOf(((currentPrice - base) / base) * 100.0)
     }
 
@@ -150,21 +231,32 @@ fun TradingScreen(
     val parsedStake = stakeInput.trim().toLongOrNull() ?: 0L
     val isStakeValid = parsedStake in 1L..100_000L && parsedStake <= balance
 
-    // Continuous smooth random price feed
-    LaunchedEffect(Unit) {
+    // True 60/120 FPS frame-synchronized animation loop
+    LaunchedEffect(activeTrade?.entryPrice) {
+        val activeEntry = activeTrade?.entryPrice
+        var prevFrameNanos = 0L
         while (true) {
-            delay(650L)
-            val prev = prices.last()
-            val delta = Random.nextDouble(-1.85, 1.85)
-            // Gentle mean reversion keeps the chart lively inside a readable band
-            val pull = (100.0 - prev) * 0.035
-            val next = (prev + delta + pull).coerceIn(55.0, 165.0)
-            previousPrice = prev
-            currentPrice = next
-            prices.add(next)
-            if (prices.size > 44) prices.removeAt(0)
-            val start = prices.firstOrNull() ?: 100.0
-            priceChangePct = ((next - start) / start) * 100.0
+            withFrameNanos { nowNanos ->
+                if (prevFrameNanos == 0L) {
+                    prevFrameNanos = nowNanos
+                    return@withFrameNanos
+                }
+                val dt = (nowNanos - prevFrameNanos) / 1_000_000_000f
+                prevFrameNanos = nowNanos
+
+                chartEngine.step(dt, activeEntry)
+                frameTick.longValue = nowNanos
+
+                // Update Compose text readouts smoothly at ~10 Hz to avoid unnecessary text layout work
+                val nowMs = nowNanos / 1_000_000L
+                if (nowMs - chartEngine.lastUiReadoutMs >= 100L) {
+                    chartEngine.lastUiReadoutMs = nowMs
+                    previousPrice = chartEngine.lastTickPrice
+                    currentPrice = chartEngine.livePrice
+                    val start = chartEngine.startPrice().coerceAtLeast(1.0)
+                    priceChangePct = ((chartEngine.livePrice - start) / start) * 100.0
+                }
+            }
         }
     }
 
@@ -340,52 +432,80 @@ fun TradingScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // Chart Canvas
-                    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
-                    val labelArgb = android.graphics.Color.argb(165, 148, 163, 184)
+                    // 60 FPS Smooth-Scrolling Chart Canvas (zero per-frame object allocations)
+                    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+                    val labelArgb = android.graphics.Color.argb(170, 148, 163, 184)
                     val entryPrice = activeTrade?.entryPrice
                     val entryColor = if (activeTrade?.direction == "buy") MidoSuccessGreen else MidoErrorRed
+                    val linePath = remember { Path() }
+                    val fillPath = remember { Path() }
+                    val arrowPath = remember { Path() }
+                    val hDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+                    val liveDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
+                    val entryDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f) }
+                    val axisPaint = remember {
+                        android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.LEFT
+                        }
+                    }
+                    val pillTextPaint = remember {
+                        android.graphics.Paint().apply {
+                            color = android.graphics.Color.WHITE
+                            isAntiAlias = true
+                            isFakeBoldText = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                        }
+                    }
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(trendColor.copy(alpha = 0.04f))
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(trendColor.copy(alpha = 0.045f))
                         ) {
-                            if (prices.size < 2) return@Canvas
+                            // Read frameTick inside draw phase ONLY so Compose redraws at full 60/120 FPS without recomposing the screen
+                            @Suppress("UNUSED_EXPRESSION")
+                            frameTick.longValue
+
                             val padTop = 18.dp.toPx()
                             val padBottom = 18.dp.toPx()
-                            val padLeft = 10.dp.toPx()
-                            val padRight = 50.dp.toPx()
+                            val padLeft = 8.dp.toPx()
+                            val padRight = 58.dp.toPx()
                             val chartW = (size.width - padLeft - padRight).coerceAtLeast(1f)
                             val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
 
-                            var minP = prices.minOrNull() ?: 90.0
-                            var maxP = prices.maxOrNull() ?: 110.0
-                            if (entryPrice != null) {
-                                minP = minOf(minP, entryPrice)
-                                maxP = maxOf(maxP, entryPrice)
-                            }
-                            val span = (maxP - minP).coerceAtLeast(3.0)
-                            val adjMin = minP - span * 0.14
-                            val adjMax = maxP + span * 0.14
-                            val adjSpan = adjMax - adjMin
+                            val adjMin = chartEngine.displayMin
+                            val adjMax = chartEngine.displayMax
+                            val adjSpan = (adjMax - adjMin).coerceAtLeast(1.0)
 
                             fun yOf(price: Double): Float {
                                 val norm = ((price - adjMin) / adjSpan).toFloat().coerceIn(0f, 1f)
                                 return padTop + chartH * (1f - norm)
                             }
 
-                            // Horizontal dashed grid lines + right-side price labels
-                            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-                            val axisPaint = android.graphics.Paint().apply {
-                                color = labelArgb
-                                textSize = 10.5.sp.toPx()
-                                isAntiAlias = true
-                                textAlign = android.graphics.Paint.Align.LEFT
+                            axisPaint.color = labelArgb
+                            axisPaint.textSize = 10.5.sp.toPx()
+
+                            val stepX = chartW / (CHART_POINT_COUNT - 1).coerceAtLeast(1)
+
+                            // Scrolling vertical grid lines synced to continuous 60 FPS motion
+                            val gridEvery = 6
+                            val vShift = (chartEngine.gridOffsetSteps % gridEvery) * stepX
+                            var gx = padLeft + chartW - vShift
+                            while (gx >= padLeft) {
+                                drawLine(
+                                    color = gridColor.copy(alpha = 0.55f),
+                                    start = Offset(gx, padTop),
+                                    end = Offset(gx, padTop + chartH),
+                                    strokeWidth = 0.8.dp.toPx()
+                                )
+                                gx -= gridEvery * stepX
                             }
+
+                            // Horizontal dashed grid lines + right-side price labels
                             for (step in 0..3) {
                                 val frac = step / 3f
                                 val pVal = adjMax - adjSpan * frac
@@ -395,53 +515,79 @@ fun TradingScreen(
                                     start = Offset(padLeft, gy),
                                     end = Offset(padLeft + chartW, gy),
                                     strokeWidth = 1.dp.toPx(),
-                                    pathEffect = dashEffect
+                                    pathEffect = hDashEffect
                                 )
                                 drawContext.canvas.nativeCanvas.drawText(
                                     String.format(Locale.US, "%.1f", pVal),
-                                    padLeft + chartW + 6.dp.toPx(),
-                                    gy + 4.dp.toPx(),
+                                    padLeft + chartW + 7.dp.toPx(),
+                                    gy + 3.5.dp.toPx(),
                                     axisPaint
                                 )
                             }
 
-                            // Build smooth line & area paths
-                            val stepX = chartW / (prices.size - 1).coerceAtLeast(1)
-                            val points = prices.mapIndexed { idx, v ->
-                                Offset(padLeft + idx * stepX, yOf(v))
-                            }
-                            val linePath = Path().apply {
-                                moveTo(points.first().x, points.first().y)
-                                for (i in 1 until points.size) {
-                                    val prev = points[i - 1]
-                                    val curr = points[i]
-                                    val midX = (prev.x + curr.x) / 2f
-                                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-                                }
-                            }
-                            val fillPath = Path().apply {
-                                addPath(linePath)
-                                lineTo(points.last().x, padTop + chartH)
-                                lineTo(points.first().x, padTop + chartH)
-                                close()
-                            }
+                            // Build smooth continuously scrolling Bezier spline path (no array allocations)
+                            val scrollPx = chartEngine.scrollFrac * stepX
+                            val liveTipX = padLeft + chartW - 6.dp.toPx()
+                            val liveTipY = yOf(chartEngine.livePrice)
 
+                            linePath.reset()
+                            val hist = chartEngine.history
+                            val x0 = (liveTipX - (CHART_POINT_COUNT - 1 + chartEngine.scrollFrac) * stepX)
+                            val firstY = yOf(hist[0])
+                            linePath.moveTo(x0.coerceAtLeast(padLeft), firstY)
+
+                            var prevX = x0.coerceAtLeast(padLeft)
+                            var prevY = firstY
+                            for (i in 1 until CHART_POINT_COUNT) {
+                                val rawX = padLeft + (i * stepX) - scrollPx
+                                val currX = rawX.coerceIn(padLeft, liveTipX)
+                                val currY = yOf(hist[i])
+                                val midX = (prevX + currX) * 0.5f
+                                linePath.cubicTo(midX, prevY, midX, currY, currX, currY)
+                                prevX = currX
+                                prevY = currY
+                            }
+                            // Final live segment gliding right into the 60 FPS moving tip
+                            val lastMidX = (prevX + liveTipX) * 0.5f
+                            linePath.cubicTo(lastMidX, prevY, lastMidX, liveTipY, liveTipX, liveTipY)
+
+                            fillPath.reset()
+                            fillPath.addPath(linePath)
+                            fillPath.lineTo(liveTipX, padTop + chartH)
+                            fillPath.lineTo(padLeft, padTop + chartH)
+                            fillPath.close()
+
+                            // Layered soft vertical area glow
                             drawPath(
                                 path = fillPath,
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
-                                        trendColor.copy(alpha = 0.28f),
-                                        trendColor.copy(alpha = 0.01f)
+                                        trendColor.copy(alpha = 0.30f),
+                                        trendColor.copy(alpha = 0.08f),
+                                        trendColor.copy(alpha = 0.0f)
                                     ),
                                     startY = padTop,
                                     endY = padTop + chartH
                                 )
                             )
+
+                            // Subtle outer neon bloom under the main stroke
+                            drawPath(
+                                path = linePath,
+                                color = trendColor.copy(alpha = 0.24f),
+                                style = Stroke(
+                                    width = 6.5.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+
+                            // Razor-sharp main chart stroke
                             drawPath(
                                 path = linePath,
                                 color = trendColor,
                                 style = Stroke(
-                                    width = 2.8.dp.toPx(),
+                                    width = 2.6.dp.toPx(),
                                     cap = StrokeCap.Round,
                                     join = StrokeJoin.Round
                                 )
@@ -454,33 +600,79 @@ fun TradingScreen(
                                     color = entryColor,
                                     start = Offset(padLeft, ey),
                                     end = Offset(padLeft + chartW, ey),
-                                    strokeWidth = 2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f)
+                                    strokeWidth = 1.8.dp.toPx(),
+                                    pathEffect = entryDashEffect
                                 )
                                 drawCircle(
                                     color = entryColor,
-                                    radius = 5.dp.toPx(),
+                                    radius = 4.5.dp.toPx(),
                                     center = Offset(padLeft + chartW, ey)
                                 )
                             }
 
-                            // Glowing live endpoint dot
-                            val lastPt = points.last()
+                            // Horizontal dashed live crosshair line
+                            drawLine(
+                                color = trendColor.copy(alpha = 0.65f),
+                                start = Offset(padLeft, liveTipY),
+                                end = Offset(padLeft + chartW, liveTipY),
+                                strokeWidth = 1.2.dp.toPx(),
+                                pathEffect = liveDashEffect
+                            )
+
+                            // Live price pill badge on right axis
+                            val pillW = 50.dp.toPx()
+                            val pillH = 20.dp.toPx()
+                            val pillLeft = padLeft + chartW + 4.dp.toPx()
+                            val pillTop = (liveTipY - pillH / 2f).coerceIn(4.dp.toPx(), size.height - pillH - 4.dp.toPx())
+                            drawRoundRect(
+                                color = trendColor,
+                                topLeft = Offset(pillLeft, pillTop),
+                                size = androidx.compose.ui.geometry.Size(pillW, pillH),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            )
+                            pillTextPaint.textSize = 10.sp.toPx()
+                            drawContext.canvas.nativeCanvas.drawText(
+                                String.format(Locale.US, "%.2f", chartEngine.livePrice),
+                                pillLeft + pillW / 2f,
+                                pillTop + pillH * 0.69f,
+                                pillTextPaint
+                            )
+
+                            // Smooth continuous pulsing halo + crisp live tip with subtle direction arrow
+                            val ripplePhase = (chartEngine.elapsedSec * 1.15f) % 1f
                             drawCircle(
-                                color = trendColor.copy(alpha = 0.25f * pulseAlpha + 0.12f),
-                                radius = 11.dp.toPx(),
-                                center = lastPt
+                                color = trendColor.copy(alpha = (1f - ripplePhase) * 0.35f),
+                                radius = (5.dp.toPx() + ripplePhase * 15.dp.toPx()),
+                                center = Offset(liveTipX, liveTipY)
                             )
                             drawCircle(
                                 color = Color.White,
                                 radius = 5.5.dp.toPx(),
-                                center = lastPt
+                                center = Offset(liveTipX, liveTipY)
                             )
                             drawCircle(
                                 color = trendColor,
                                 radius = 3.6.dp.toPx(),
-                                center = lastPt
+                                center = Offset(liveTipX, liveTipY)
                             )
+
+                            // Tiny floating directional chevron above/below the tip
+                            val tipRising = chartEngine.livePrice >= chartEngine.lastTickPrice
+                            val chevOffsetY = if (tipRising) -11.dp.toPx() else 11.dp.toPx()
+                            val chevHalfW = 4.dp.toPx()
+                            val chevH = 4.5.dp.toPx()
+                            arrowPath.reset()
+                            if (tipRising) {
+                                arrowPath.moveTo(liveTipX, liveTipY + chevOffsetY - chevH / 2f)
+                                arrowPath.lineTo(liveTipX - chevHalfW, liveTipY + chevOffsetY + chevH / 2f)
+                                arrowPath.lineTo(liveTipX + chevHalfW, liveTipY + chevOffsetY + chevH / 2f)
+                            } else {
+                                arrowPath.moveTo(liveTipX, liveTipY + chevOffsetY + chevH / 2f)
+                                arrowPath.lineTo(liveTipX - chevHalfW, liveTipY + chevOffsetY - chevH / 2f)
+                                arrowPath.lineTo(liveTipX + chevHalfW, liveTipY + chevOffsetY - chevH / 2f)
+                            }
+                            arrowPath.close()
+                            drawPath(path = arrowPath, color = trendColor)
                         }
                     }
 
